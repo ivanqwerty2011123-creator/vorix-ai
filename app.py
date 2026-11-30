@@ -1,12 +1,13 @@
-import os, re, json, sqlite3, secrets, time, hmac, threading, uuid
+import os, re, json, sqlite3, secrets, time, hmac, threading, uuid, hashlib, base64
 from datetime import datetime, timezone
 from pathlib import Path
-from flask import Flask, request, jsonify, session, send_from_directory
+from urllib.parse import urlencode
+from flask import Flask, request, jsonify, session, send_from_directory, redirect
 import requests
 
 ROOT=Path(__file__).resolve().parent
 app=Flask(__name__, static_folder=None)
-app.config.update(SECRET_KEY=os.environ.get('SESSION_SECRET') or secrets.token_hex(32), SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SECURE=os.environ.get('RENDER')=='true', SESSION_COOKIE_SAMESITE='Strict', MAX_CONTENT_LENGTH=100000)
+app.config.update(SECRET_KEY=os.environ.get('SESSION_SECRET') or secrets.token_hex(32), SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SECURE=os.environ.get('RENDER')=='true', SESSION_COOKIE_SAMESITE='Lax', MAX_CONTENT_LENGTH=100000)
 DB=os.environ.get('VORIX_DB',str(ROOT/'vorix.sqlite3'))
 lock=threading.RLock(); limits={}
 
@@ -155,8 +156,71 @@ def chat():
         if enabled.get('lead') and len(s['leads'])<1000:s['leads'].insert(0,dict(id=uuid.uuid4().hex,name='Обращение из чата',company='',phone='',source='Внутренний чат',status='new',value=0,note=message,created_at=now()))
         store(s)
     return jsonify(ok=True,reply=reply,ai_error=ai_error)
+
+# VK ID identifies the signed-in owner. It does not grant community permissions.
+def vk_config():
+    return os.getenv('VK_CLIENT_ID','').strip(),os.getenv('VK_REDIRECT_URI','').strip()
+def vk_enabled():
+    client,uri=vk_config()
+    return bool(ready() and re.fullmatch(r'[0-9]{1,15}',client) and uri=='https://vorix-ai.onrender.com/api/vk/callback')
 @app.get('/api/vk/status')
-def vk_status():return jsonify(connected=False,configured=False,messages=[],contacts=[],error='VK ID пока не настроен')
+def vk_status():
+    identity=session.get('vk_identity') or {}
+    return jsonify(connected=False,configured=vk_enabled(),oauth_enabled=vk_enabled(),
+        identity_linked=bool(identity.get('user_id')),vk_user_id=identity.get('user_id'),
+        group_id=identity.get('requested_group'),messages=[],contacts=[],
+        oauth_feedback=session.pop('vk_feedback',None))
+@app.post('/api/vk/oauth/start')
+def vk_start():
+    if not vk_enabled():return err('Проверьте VK_CLIENT_ID, VK_REDIRECT_URI и SESSION_SECRET в Render',503)
+    raw=str(body().get('group','')).strip()
+    match=re.fullmatch(r'(?:https?://)?(?:www\.)?vk\.(?:ru|com)/(?:club|public|event)([0-9]{1,12})/?',raw)
+    group=match.group(1) if match else raw
+    if not re.fullmatch(r'[1-9][0-9]{0,11}',group):return err('Введите числовой ID сообщества или ссылку с club/public/event')
+    with lock:
+        if limited('vk_start',60,10):return err('Слишком много попыток. Повторите позже.',429)
+    verifier=secrets.token_urlsafe(64)
+    state=secrets.token_urlsafe(32)
+    challenge=base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip('=')
+    session['vk_pending']={'state':state,'verifier':verifier,'group':group,'issued':int(time.time())}
+    client,uri=vk_config()
+    params={'client_id':client,'redirect_uri':uri,'response_type':'code','code_challenge':challenge,'code_challenge_method':'s256','state':state,'scope':'vkid.personal_info'}
+    return jsonify(authorize_url='https://id.vk.ru/authorize?'+urlencode(params))
+def vk_return(message):
+    session['vk_feedback']=message
+    return redirect('/?vk=1',303)
+@app.get('/api/vk/callback')
+def vk_callback():
+    pending=session.pop('vk_pending',None)
+    state=request.args.get('state','')
+    if not isinstance(pending,dict) or not state or not hmac.compare_digest(str(pending.get('state','')).encode(),state.encode()) or time.time()-pending.get('issued',0)>600:
+        return vk_return('Срок запроса истёк или state не совпал. Начните привязку заново.')
+    if request.args.get('error'):return vk_return('ВКонтакте отменил или отклонил авторизацию.')
+    code=request.args.get('code',''); device=request.args.get('device_id','')
+    if not vk_enabled() or not code or not device or len(code)>4096 or len(device)>1024:
+        return vk_return('VK ID не вернул необходимые параметры.')
+    client,uri=vk_config()
+    try:
+        token=requests.post('https://id.vk.ru/oauth2/auth',params={'grant_type':'authorization_code',
+            'client_id':client,'redirect_uri':uri,'code_verifier':pending['verifier'],
+            'device_id':device,'state':state},data={'code':code},timeout=15,allow_redirects=False)
+        token.raise_for_status(); result=token.json(); access=result.get('access_token')
+        if not isinstance(access,str) or not access or result.get('error'):raise ValueError('token')
+        if result.get('state')!=state:raise ValueError('state')
+        profile=requests.post('https://id.vk.ru/oauth2/user_info',params={'client_id':client},data={'access_token':access},timeout=15,allow_redirects=False)
+        profile.raise_for_status(); user=profile.json().get('user',{}); uid=str(user.get('user_id',''))
+        if not re.fullmatch(r'[1-9][0-9]{0,19}',uid):raise ValueError('profile')
+        if result.get('user_id') is not None and str(result['user_id'])!=uid:raise ValueError('identity')
+    except (requests.RequestException,ValueError,TypeError,AttributeError,KeyError):
+        app.logger.warning('VK ID code exchange or profile request failed')
+        return vk_return('Не удалось подтвердить VK ID. Проверьте настройки приложения и повторите.')
+    # Never store access or refresh tokens in the browser's signed session cookie.
+    session['vk_identity']={'user_id':uid,'requested_group':pending['group']}
+    return vk_return('VK ID подтверждён. Права на сообщения сообщества пока не предоставлены.')
+@app.post('/api/vk/disconnect')
+def vk_disconnect():
+    session.pop('vk_pending',None); session.pop('vk_identity',None); session.pop('vk_feedback',None)
+    return jsonify(ok=True)
 @app.route('/api/vk/<path:action>',methods=['POST','PATCH','GET'])
-def vk_unavailable(action):return err('VK ID пока не подключён',503)
+def vk_unavailable(action):return err('Для сообщений необходим отдельный доступ сообщества VK',503)
 if __name__=='__main__':app.run(host='127.0.0.1',port=int(os.getenv('PORT','5000')))
