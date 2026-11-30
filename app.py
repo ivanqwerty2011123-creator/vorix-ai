@@ -128,7 +128,28 @@ def chat():
         if not enabled.get('answer'):reply='Автоответ отключён.';mode='Без автоответа'
         elif os.getenv('GEMINI_API_KEY'):
             try:reply=gemini(message,s);mode='Gemini'
-            except (requests.RequestException,ValueError,KeyError,IndexError,TypeError):ai_error='Gemini не ответил. Проверьте ключ, модель и квоту в Render.'
+            except requests.HTTPError as exc:
+                response=exc.response
+                status=response.status_code if response is not None else 0
+                reason=''
+                try:
+                    details=response.json().get('error',{}).get('details',[])
+                    allowed={'API_KEY_INVALID','API_KEY_SERVICE_BLOCKED','API_KEY_HTTP_REFERRER_BLOCKED','API_KEY_IP_ADDRESS_BLOCKED','API_KEY_EXPIRED','SERVICE_DISABLED','BILLING_DISABLED','RATE_LIMIT_EXCEEDED','QUOTA_EXCEEDED','CONSUMER_INVALID'}
+                    reason=next((d.get('reason') for d in details if isinstance(d,dict) and d.get('reason') in allowed),'')
+                except (ValueError,AttributeError,TypeError):pass
+                hints={400:'Проверьте ключ API и параметры запроса.',401:'Проверьте ключ API.',403:'Нет доступа к API. Проверьте ограничения ключа и доступ к сервису.',404:'Модель не найдена или недоступна для этого ключа.',429:'Лимит запросов или квота исчерпаны.',500:'Временная ошибка Google.',503:'Модель временно недоступна.'}
+                ai_error=f'Gemini: HTTP {status}. '+hints.get(status,'Ошибка API Google.')
+                if reason:ai_error+=' ('+reason+')'
+                app.logger.warning('Gemini upstream failure: HTTP %s reason=%s',status,reason or 'unspecified')
+            except requests.Timeout:
+                ai_error='Gemini: превышено время ожидания ответа.'
+                app.logger.warning('Gemini upstream timeout')
+            except requests.RequestException:
+                ai_error='Gemini: не удалось подключиться к API Google.'
+                app.logger.warning('Gemini upstream connection failure')
+            except (ValueError,KeyError,IndexError,TypeError):
+                ai_error='Gemini: получен пустой или неожиданный ответ модели.'
+                app.logger.warning('Gemini upstream empty or invalid response')
         for direction,text,m in [('in',message,'visitor'),('out',reply,mode)]:s['messages'].append(dict(id=uuid.uuid4().hex,dialog='Внутренний чат',direction=direction,text=text,mode=m,created_at=now()))
         s['messages']=s['messages'][-500:]
         if enabled.get('lead') and len(s['leads'])<1000:s['leads'].insert(0,dict(id=uuid.uuid4().hex,name='Обращение из чата',company='',phone='',source='Внутренний чат',status='new',value=0,note=message,created_at=now()))
