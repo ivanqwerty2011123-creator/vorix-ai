@@ -1,0 +1,650 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#fafaf9"><meta name="description" content="VORIX AI — CRM, база знаний, помощник, аналитика и панель VK в одном HTML.">
+<title>VORIX AI — Pure Mono</title>
+<style>
+:root{color-scheme:dark;--bg:#0b0c13;--bg2:#10121c;--panel:#151722;--panel2:#1b1e2b;--stroke:#292c3b;--stroke2:#343849;--text:#f3f2fa;--muted:#9396a9;--muted2:#686d82;--primary:#9d88ff;--primary2:#735bf0;--mint:#75e4bd;--amber:#f3c87e;--rose:#ff93ab;--r:19px;--shadow:0 16px 45px rgba(0,0,0,.22)}
+*{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:var(--bg);color:var(--text);font-family:Inter,Manrope,ui-sans-serif,-apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;font-size:14px;line-height:1.5}button,input,select,textarea{font:inherit}button{cursor:pointer}button:disabled{opacity:.45;cursor:not-allowed}input,textarea,select{outline:none}::selection{background:#55499e;color:#fff}::-webkit-scrollbar{width:9px;height:9px}::-webkit-scrollbar-thumb{background:#353747;border:2px solid var(--bg);border-radius:20px}a{color:var(--primary);text-decoration:none}a:hover{text-decoration:underline}
+#app{min-height:100vh}.loading{height:100vh;display:grid;place-content:center;text-align:center;gap:14px}.loading .spinner{width:35px;height:35px;border:2px solid #3f4056;border-top-color:var(--primary);border-radius:50%;margin:auto;animation:spin .7s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
+.app-shell{min-height:100vh;display:grid;grid-template-columns:255px minmax(0,1fr)}.sidebar{position:sticky;top:0;height:100vh;overflow-y:auto;padding:26px 15px 16px;background:#11121b;border-right:1px solid #242632;display:flex;flex-direction:column;z-index:30}.brand{display:flex;align-items:center;gap:12px;padding:0 8px 29px;white-space:nowrap}.brand-icon{width:39px;height:39px;display:grid;place-items:center;border:1px solid #5b527d;border-radius:13px;background:linear-gradient(135deg,#36304d,#151423);box-shadow:0 4px 22px #8565fc20;color:#c8bcff}.brand-name{font-size:20px;font-weight:790;letter-spacing:-.9px}.brand-name small{font-size:11px;font-weight:700;letter-spacing:.6px;margin-left:5px;color:#b2a5ff;background:#352e4d;border-radius:5px;padding:3px 5px}.side-label{padding:10px 13px 8px;font-size:10px;font-weight:800;letter-spacing:1.6px;color:#676b82}.nav-group{display:grid;gap:4px;margin-bottom:18px}.nav-item{border:1px solid transparent;color:#a0a2b4;background:transparent;display:flex;align-items:center;gap:12px;width:100%;border-radius:11px;padding:11px 12px;text-align:left;font-size:13px;font-weight:600;transition:background .17s,color .17s,border .17s}.nav-item:hover{background:#212334;color:#fff}.nav-item.active{background:linear-gradient(100deg,#292540,#201e30);color:#eeeaff;border-color:#423965}.nav-item.active .ico{color:#bcaaff}.nav-item .nav-tag{margin-left:auto;font-size:10px;color:#ac9aff;background:#322d47;border-radius:5px;padding:1px 5px}.sidebar-spacer{flex:1}.workspace-card{background:linear-gradient(135deg,#221e37,#151727 75%);border:1px solid #38324e;padding:14px;border-radius:13px;margin:8px 3px 14px}.workspace-card .tiny{font-size:10px;letter-spacing:1.3px;color:#9c90ba;font-weight:800;text-transform:uppercase}.workspace-title{margin:7px 0 5px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.workspace-note{font-size:11px;color:#9a98ad}.sidebar-bottom{display:flex;align-items:center;gap:10px;border-top:1px solid #262734;padding-top:15px}.avatar{width:36px;height:36px;display:grid;place-items:center;flex-shrink:0;border-radius:11px;color:#e9dcff;background:linear-gradient(140deg,#6553a4,#3a344f);border:1px solid #655587;font-weight:800}.user-email{font-size:12px;font-weight:650;max-width:160px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.user-type{font-size:11px;color:#8f90a2}.main{min-width:0;position:relative;background:radial-gradient(ellipse 50% 26% at 85% -12%,#46355b24,transparent 85%),var(--bg)}.topbar{height:85px;padding:0 clamp(20px,3.4vw,52px);display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #242632;gap:15px}.top-left{display:flex;gap:12px;align-items:center;min-width:0}.breadcrumb{font-size:12px;font-weight:700;color:#9998a9;white-space:nowrap}.breadcrumb span{color:#54586c;margin:0 9px}.page-indicator{color:#f2f1fa}.top-actions{display:flex;align-items:center;gap:10px}.top-pill{display:flex;align-items:center;gap:8px;background:#1a1b27;border:1px solid #303043;color:#9f9fad;border-radius:10px;padding:8px 12px;font-size:11px;font-weight:750;white-space:nowrap}.status-dot{width:7px;height:7px;background:var(--mint);border-radius:50%;box-shadow:0 0 0 3px #75e4bd19}.status-dot.off{background:var(--amber);box-shadow:0 0 0 3px #f3c87e18}.icon-btn{width:37px;height:37px;display:grid;place-items:center;background:#1b1c29;border:1px solid #313346;border-radius:10px;color:#c5c4d6;cursor:pointer;transition:.2s}.icon-btn:hover{border-color:#7664a7;color:#fff}.menu-btn{display:none}.content{padding:34px clamp(20px,3.4vw,52px) 54px;max-width:1650px;margin:0 auto}.eyebrow{text-transform:uppercase;letter-spacing:2px;font-size:10px;font-weight:850;color:#aa96ff;margin:0 0 10px}.heading-row{display:flex;justify-content:space-between;align-items:end;gap:20px;margin-bottom:26px}.page-title{margin:0;font-size:clamp(27px,3.3vw,38px);font-weight:790;letter-spacing:-1.6px;line-height:1.16}.subtitle{font-size:13px;color:var(--muted);margin:10px 0 0;max-width:670px}.h-actions{display:flex;gap:10px;flex-wrap:wrap;align-items:center}.btn{display:inline-flex;align-items:center;justify-content:center;gap:9px;border-radius:11px;padding:11px 16px;font-weight:750;font-size:12px;border:1px solid #424256;color:#e9e9f4;background:#232532;white-space:nowrap;transition:.18s}.btn:hover{background:#2d2e3f;border-color:#66667b}.btn-primary{background:#a892ff;color:#100d20;border-color:#ae9cff;box-shadow:0 5px 28px #9780fc28}.btn-primary:hover{background:#b9a8ff;border-color:#c4b6ff}.btn-ghost{background:transparent;border-color:#323443;color:#a9abbd}.btn-small{padding:7px 10px;font-size:11px;border-radius:8px}.btn-danger{background:#3d2430;color:#ffb3c2;border-color:#613948}.btn .ico{width:17px;height:17px}.ico{width:18px;height:18px;stroke:currentColor;stroke-width:1.8;fill:none;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
+.grid{display:grid;gap:17px}.cols4{grid-template-columns:repeat(4,minmax(0,1fr))}.cols3{grid-template-columns:repeat(3,minmax(0,1fr))}.cols2{grid-template-columns:repeat(2,minmax(0,1fr))}.dash-bottom{display:grid;grid-template-columns:1.55fr 1fr;gap:17px;margin-top:17px}.card{background:linear-gradient(155deg,#181a26,#14151e);border:1px solid #2c2d3b;border-radius:var(--r);box-shadow:var(--shadow);min-width:0}.card-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:22px 23px 0}.card-title{font-size:15px;font-weight:770;letter-spacing:-.3px}.card-sub{font-size:11px;color:var(--muted);margin-top:3px}.card-body{padding:22px 23px}.metric{padding:21px;position:relative;overflow:hidden;min-height:148px}.metric::after{content:'';width:100px;height:100px;right:-45px;top:-43px;position:absolute;border-radius:50%;filter:blur(19px);background:#8066ff0f}.metric-icon{width:35px;height:35px;display:grid;place-items:center;border-radius:11px;background:#2a253d;color:#b2a3ff;margin-bottom:17px}.metric-icon.green{background:#20372f;color:var(--mint)}.metric-icon.orange{background:#3c3029;color:var(--amber)}.metric-icon.red{background:#3b2633;color:var(--rose)}.metric-value{font-size:30px;line-height:1;font-weight:770;letter-spacing:-1.2px;margin-bottom:8px}.metric-label{font-size:12px;color:#a4a3b3}.metric-foot{font-size:10px;color:#76798b;margin-top:11px}.hero{position:relative;overflow:hidden;border:1px solid #4e3f72;background:radial-gradient(circle at 85% 60%,#6550ad75,transparent 31%),linear-gradient(115deg,#2c243d 0%,#201d34 54%,#171827 100%);border-radius:19px;padding:26px 30px;display:flex;align-items:center;justify-content:space-between;gap:20px;margin-bottom:18px;min-height:175px}.hero::before{content:'';position:absolute;width:250px;height:250px;right:3%;top:-40px;border:1px solid #ffffff12;border-radius:50%;box-shadow:0 0 0 30px #ffffff06,0 0 0 60px #ffffff05;pointer-events:none}.hero .eyebrow{color:#cbbdff}.hero h2{font-size:22px;letter-spacing:-.7px;margin:0 0 9px;position:relative}.hero p{margin:0;max-width:540px;color:#bdb5cd;line-height:1.6;font-size:12px;position:relative}.hero .btn{position:relative}.hero-glyph{width:114px;height:114px;display:grid;place-items:center;border-radius:28px;background:linear-gradient(140deg,#9c88f7a8,#3f3269);border:1px solid #c4b7ff3b;box-shadow:0 0 80px #a897ff36;transform:rotate(-13deg);margin-right:6vw}.hero-glyph .ico{height:56px;width:56px;color:#efebff;stroke-width:1.25}.mini-dot{width:7px;height:7px;background:#9b87ff;display:inline-block;border-radius:50%;margin-right:7px}.trend-graph{display:flex;align-items:flex-end;gap:12px;height:187px;border-bottom:1px dashed #3c4051;padding-top:12px}.bar-wrap{min-width:0;flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:8px;height:100%}.bar{background:linear-gradient(180deg,#af9aff,#56468e);border-radius:6px 6px 2px 2px;width:min(34px,72%);min-height:4px;position:relative;transition:.3s}.bar:hover{filter:brightness(1.28)}.bar-label{color:#848799;font-size:10px}.legend{margin-top:14px;color:#85879a;font-size:11px;display:flex;align-items:center;justify-content:space-between}.record{display:flex;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid #2b2d3a}.record:last-child{border-bottom:0}.record-avatar{width:34px;height:34px;display:grid;place-items:center;flex-shrink:0;background:#27253a;border:1px solid #443b60;color:#c2aefa;font-size:12px;border-radius:10px;font-weight:800}.record-name{font-size:12px;font-weight:700}.record-note{font-size:10px;color:#8c8e9f;margin-top:2px}.record-end{margin-left:auto;text-align:right}.record-price{font-size:12px;font-weight:740;white-space:nowrap}.tag{display:inline-flex;align-items:center;gap:6px;padding:4px 9px;border-radius:7px;border:1px solid #444354;background:#242633;color:#b7bac8;font-size:10px;font-weight:730;white-space:nowrap}.tag.green{background:#1d342d;color:#84e7ba;border-color:#365748}.tag.violet{background:#2c2547;color:#bba8ff;border-color:#453769}.tag.amber{background:#3a3022;color:#f1c77e;border-color:#5c4d32}.tag.rose{background:#3a242c;color:#ed9aaf;border-color:#57333e}.tag.blue{background:#263348;color:#9ebff9;border-color:#38516b}.empty{padding:48px 16px;text-align:center;color:#8f90a1}.empty .ico{width:40px;height:40px;color:#8175bb;margin-bottom:12px}.empty strong{display:block;color:#dcdaed;font-size:15px;margin-bottom:6px}.empty p{margin:0 auto;max-width:320px;font-size:12px}.data-card{overflow:hidden}.table-toolbar{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:20px 22px;border-bottom:1px solid #2d2f3c}.searchbox{display:flex;align-items:center;gap:10px;background:#11121b;border:1px solid #323444;padding:0 13px;border-radius:10px;min-width:min(275px,100%);height:39px;color:#8f90a3}.searchbox:focus-within{border-color:#8471bd}.searchbox input{background:none;border:none;color:#fff;min-width:0;width:100%;font-size:12px}.searchbox input::placeholder{color:#65697c}.filters{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.filter{background:#20212e;border:1px solid #343646;border-radius:9px;color:#999aaf;padding:8px 11px;font-size:11px;font-weight:700}.filter.active{border-color:#75669c;color:#d6cafa;background:#302743}.table-scroll{overflow:auto}.datatable{width:100%;border-collapse:collapse;text-align:left;min-width:710px}.datatable thead{background:#191a26}.datatable th{font-size:10px;letter-spacing:.5px;color:#777a8c;font-weight:800;text-transform:uppercase;padding:13px 18px}.datatable td{font-size:12px;padding:16px 18px;border-top:1px solid #292b38;color:#b8bacb}.datatable tr:hover td{background:#1b1c29}.cell-head{font-weight:770;color:#efedf8}.cell-sub{font-size:10px;color:#888c9d;margin-top:3px}.cell-actions{display:flex;gap:6px;justify-content:flex-end}.cell-actions .icon-btn{width:30px;height:30px;border-radius:8px}.form-grid{display:grid;grid-template-columns:1fr 1fr;gap:15px}.field{display:flex;flex-direction:column;gap:7px;min-width:0}.field.wide{grid-column:1/-1}.field label{font-size:11px;color:#b1b2c3;font-weight:750}.control{width:100%;background:#10111b;color:#e9e9f4;border:1px solid #333545;border-radius:11px;padding:12px 13px;font-size:13px;min-height:43px;transition:border-color .15s}.control:focus{border-color:#8f78e2;box-shadow:0 0 0 3px #9985f414}.control::placeholder{color:#63687a}textarea.control{resize:vertical;min-height:99px;line-height:1.5}select.control{color:#dedbed}.field-help{font-size:10px;color:#898c9e}.kb-card{padding:20px;border-radius:16px;display:flex;flex-direction:column;gap:10px}.kb-q{font-size:14px;font-weight:750;letter-spacing:-.3px}.kb-a{font-size:12px;line-height:1.65;color:#a7a9bd;min-height:55px;white-space:pre-wrap}.kb-actions{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:auto;padding-top:9px;border-top:1px solid #30313f}.kb-actions .icon-btn{width:31px;height:31px}.section-title{font-size:17px;letter-spacing:-.4px;font-weight:780;margin:0 0 6px}.small-sub{font-size:12px;color:#8e90a4;margin:0 0 21px}.agent-layout{display:grid;grid-template-columns:minmax(0,.95fr) minmax(0,1.05fr);gap:18px}.agent-profile{padding:25px;position:relative;overflow:hidden}.agent-profile::before{content:'';position:absolute;right:-70px;top:-85px;height:235px;width:235px;border-radius:50%;background:#775de019;filter:blur(22px)}.agent-logo{width:65px;height:65px;border-radius:19px;background:linear-gradient(140deg,#7c68ca,#3e345f);border:1px solid #a294e462;display:grid;place-items:center;color:#e2d8ff;box-shadow:0 9px 33px #8c76e42e;margin-bottom:18px}.agent-logo svg{height:33px;width:33px}.agent-name{font-weight:800;letter-spacing:-.5px;font-size:20px}.agent-desc{font-size:12px;color:#9294a7;line-height:1.8;margin:10px 0 18px}.statline{display:flex;align-items:center;justify-content:space-between;gap:10px;border-top:1px solid #303240;padding:12px 0;font-size:12px;color:#999aaf}.statline strong{color:#eceaf7}.chat-card{min-height:515px;display:flex;flex-direction:column;overflow:hidden}.chat-header{display:flex;align-items:center;gap:12px;padding:18px 20px;border-bottom:1px solid #303242}.chat-avatar{width:37px;height:37px;display:grid;place-items:center;border-radius:11px;background:#35294f;color:#d0baff}.chat-name{font-size:13px;font-weight:760}.chat-status{font-size:11px;color:#8f91a4}.chat-feed{padding:21px;flex:1;display:flex;flex-direction:column;gap:13px;max-height:470px;overflow-y:auto;min-height:320px}.chat-bubble{padding:12px 14px;border-radius:14px;max-width:89%;white-space:pre-wrap;font-size:12px;line-height:1.7;word-break:break-word}.chat-bubble.in{align-self:flex-end;background:#6551a2;color:white;border-bottom-right-radius:4px}.chat-bubble.out{align-self:flex-start;background:#252635;border:1px solid #363548;color:#d3d3e1;border-bottom-left-radius:4px}.chat-meta{display:block;font-size:9px;opacity:.64;margin-top:7px}.chat-compose{display:flex;gap:10px;padding:14px;border-top:1px solid #303242}.chat-compose input{flex:1;min-width:0}.notice{background:#272232;border:1px solid #4e3b66;border-radius:11px;padding:12px 14px;color:#cdb8e7;font-size:11px;line-height:1.6}.notice.green{background:#1c302a;border-color:#35584a;color:#a0e6c4}.flow-card{padding:21px;display:flex;gap:14px;align-items:flex-start}.flow-icon{width:43px;height:43px;display:grid;place-items:center;flex-shrink:0;border-radius:12px;color:#bbaafb;background:#302747}.flow-detail{flex:1}.flow-name{font-weight:760;margin:0 0 5px;font-size:13px}.flow-description{font-size:12px;line-height:1.6;color:#999bad}.switch{position:relative;appearance:none;display:block;width:42px;height:24px;border:1px solid #4c5061;background:#383b4b;border-radius:20px;cursor:pointer;transition:.2s;flex-shrink:0;margin:0}.switch::after{content:'';position:absolute;left:3px;top:3px;width:16px;height:16px;background:#cfd0d9;border-radius:50%;transition:.2s}.switch:checked{background:#917bf0;border-color:#ab9bf3}.switch:checked::after{left:21px;background:#fff}.analytics-grid{display:grid;grid-template-columns:1.5fr 1fr;gap:17px}.funnel-item{display:flex;align-items:center;gap:12px;margin:15px 0}.funnel-label{width:106px;font-size:12px;color:#adb0c2}.funnel-barbox{background:#272938;border-radius:5px;height:12px;flex:1;overflow:hidden}.funnel-bar{height:100%;background:linear-gradient(90deg,#584a95,#ae96ff);border-radius:5px}.funnel-num{width:36px;text-align:right;color:#eceaf6;font-size:12px;font-weight:770}.settings-layout{display:grid;grid-template-columns:1.25fr .75fr;gap:18px}.settings-card{padding:24px}.divider{height:1px;background:#30313e;margin:20px 0}.footnote{font-size:11px;color:#8b8e9f;line-height:1.7}.auth-page{min-height:100vh;display:grid;grid-template-columns:1.02fr .98fr;background:#0c0d15}.auth-info{padding:clamp(30px,5.5vw,84px);display:flex;flex-direction:column;justify-content:space-between;gap:30px;background:radial-gradient(circle at 20% 80%,#6858aa35,transparent 47%),radial-gradient(circle at 80% 0%,#5b3f7628,transparent 50%),#141421;position:relative;overflow:hidden;border-right:1px solid #363248}.auth-info::after{content:'';width:390px;height:390px;border:1px solid #ffffff11;position:absolute;right:-100px;bottom:25px;border-radius:50%;box-shadow:0 0 0 45px #ffffff06,0 0 0 90px #ffffff03;pointer-events:none}.auth-info .brand{padding:0}.auth-h{font-size:clamp(36px,4.8vw,69px);letter-spacing:-3.2px;line-height:1.09;font-weight:810;margin:0 0 22px}.auth-h em{font-style:normal;color:#b3a1ff}.auth-p{color:#aaa7ba;max-width:430px;font-size:14px;line-height:1.9}.auth-points{display:grid;gap:13px;margin-top:32px}.auth-point{display:flex;align-items:center;gap:11px;font-size:12px;color:#d1cce2}.auth-point .ico{color:#ab98ff}.auth-bottom{font-size:11px;color:#727184}.auth-main{padding:30px;display:grid;place-items:center}.auth-box{width:min(100%,430px)}.auth-label{font-size:10px;letter-spacing:2px;font-weight:850;color:#b09aff;text-transform:uppercase}.auth-title{font-size:29px;font-weight:800;letter-spacing:-1.15px;margin:12px 0 8px}.auth-desc{color:#999bad;font-size:12px;margin:0 0 27px}.auth-form{display:grid;gap:17px}.auth-toggle{display:flex;background:#181925;border:1px solid #333545;border-radius:12px;padding:5px;margin-bottom:23px}.auth-toggle button{flex:1;border:0;background:transparent;border-radius:8px;padding:10px;color:#9294a8;font-weight:750;font-size:12px}.auth-toggle button.active{background:#343048;color:#f6eeff}.auth-divider{display:flex;align-items:center;gap:12px;font-size:11px;color:#777a8c;margin:25px 0}.auth-divider::after,.auth-divider::before{content:'';flex:1;height:1px;background:#303241}.demo-button{width:100%;padding:12px;background:transparent;border:1px solid #454559;color:#c2bfd4;border-radius:11px;font-weight:760}.demo-button:hover{background:#20212e}.auth-error{border:1px solid #744556;background:#3b2531;color:#ffb4c6;border-radius:10px;padding:10px 12px;font-size:12px}.modal-bg{position:fixed;inset:0;background:#05050bc7;backdrop-filter:blur(8px);z-index:100;display:grid;place-items:center;padding:22px;overflow-y:auto}.modal{width:min(100%,540px);background:#191b29;border:1px solid #494356;border-radius:21px;box-shadow:0 25px 95px #0009;overflow:hidden}.modal-top{padding:23px 25px;border-bottom:1px solid #303141;display:flex;justify-content:space-between;align-items:center;gap:10px}.modal-top h2{font-size:18px;letter-spacing:-.4px;margin:0}.modal-content{padding:24px 25px}.modal-footer{display:flex;gap:10px;justify-content:flex-end;margin-top:24px}.toast-holder{position:fixed;right:20px;bottom:20px;z-index:120;display:grid;gap:9px}.toast{border:1px solid #56526c;border-radius:12px;box-shadow:0 12px 36px #0008;background:#282539;color:#ede8fd;padding:12px 16px;font-size:12px;max-width:340px;animation:rise .23s}.toast.error{border-color:#7e4059;background:#402534;color:#ffd4e0}@keyframes rise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:translateY(0)}}.mobile-backdrop{display:none}.hide-desktop{display:none}
+@media(max-width:1280px){.cols4{grid-template-columns:repeat(2,minmax(0,1fr))}.hero-glyph{margin-right:0}.card-head,.card-body{padding-left:19px;padding-right:19px}}
+@media(max-width:1040px){.sidebar{width:255px;position:fixed;left:0;top:0;transform:translateX(-105%);transition:transform .24s;box-shadow:12px 0 60px #0006}.sidebar.open{transform:translateX(0)}.app-shell{grid-template-columns:1fr}.menu-btn{display:grid}.mobile-backdrop.visible{display:block;position:fixed;inset:0;background:#0009;z-index:25}.topbar{height:72px}.auth-info{padding:38px}}
+@media(max-width:760px){.dash-bottom,.analytics-grid,.settings-layout,.agent-layout{grid-template-columns:1fr}.cols3{grid-template-columns:1fr 1fr}.top-pill.desktop-only{display:none}.auth-page{grid-template-columns:1fr}.auth-info{min-height:240px;gap:20px;padding:27px}.auth-h{font-size:34px;letter-spacing:-1.6px;margin:5px 0 9px}.auth-p{font-size:11px;margin:0}.auth-points,.auth-bottom{display:none}.auth-main{padding:36px 21px 55px}.heading-row{align-items:flex-start;flex-direction:column}.hero{padding:22px}.hero-glyph{display:none}.content{padding-top:27px}.card-head,.card-body{padding:17px}.modal-bg{padding:10px}.modal-content,.modal-top{padding:19px}.hide-desktop{display:block}}
+@media(max-width:500px){.cols4,.cols3,.cols2,.form-grid{grid-template-columns:1fr}.metric{min-height:126px}.metric-value{font-size:27px}.top-pill{font-size:10px;padding:7px 9px}.breadcrumb{font-size:11px}.heading-row{margin-bottom:19px}.page-title{font-size:28px}.content{padding-left:15px;padding-right:15px}.topbar{padding:0 15px}.hero h2{font-size:19px}.hero{min-height:165px}.btn{padding:10px 12px}.card-head{padding:19px 17px 0}.card-body{padding:17px}.metric{padding:17px}.chat-feed{min-height:290px}.top-actions{gap:6px}}
+
+/* ===========================================================
+   VORIX AI / STUDIO MONO — genuine black + white product system
+   Applied before scripts render so there is no purple/dark flash.
+   =========================================================== */
+:root{
+ color-scheme:light;
+ --bg:#f7f7f6;--bg2:#efefed;--panel:#fff;--panel2:#f1f1ef;
+ --stroke:#dededb;--stroke2:#bdbdb9;--text:#121212;--muted:#676767;
+ --muted2:#858585;--primary:#111;--primary2:#333;
+ --mint:#222;--amber:#666;--rose:#555;--r:15px;
+ --shadow:0 5px 25px rgba(0,0,0,.035),0 1px 3px rgba(0,0,0,.035);
+}
+html{background:#f7f7f6}
+body{background:#f7f7f6;color:#121212;letter-spacing:-.08px}
+::selection{background:#141414;color:#fff}
+::-webkit-scrollbar-thumb{background:#bfbfbf;border-color:#f7f7f6}
+a{color:#111;text-decoration:underline;text-underline-offset:2px}
+.sidebar{background:#111112;border-right:1px solid #191919;color:#fff}
+.brand{padding-bottom:35px;gap:11px}
+.brand-icon{width:43px;height:43px;border-radius:12px;background:#fff;border:1px solid #fff;box-shadow:none;color:#0b0b0b}
+.brand-mark{font-size:27px;line-height:1;font-weight:900;letter-spacing:-4px;transform:skewX(-8deg);margin-right:3px}
+.brand-name{color:#fff;font-size:21px;letter-spacing:-.7px;font-weight:900}
+.brand-name small{background:#fff;color:#111;padding:3px 6px;margin-left:6px;letter-spacing:.15px;font-weight:900;border-radius:3px}
+.side-label{color:#777;letter-spacing:1.85px}
+.nav-item{color:#a8a8a8;border-radius:10px}
+.nav-item .ico{color:#ababab}
+.nav-item:hover{background:#242424;color:#fff}
+.nav-item:hover .ico{color:#fff}
+.nav-item.active{background:#fff;color:#101010;border-color:#fff;box-shadow:none}
+.nav-item.active .ico{color:#101010}
+.nav-item .nav-tag{background:#353535;color:#dedede}
+.nav-item.active .nav-tag{background:#111;color:#fff}
+.workspace-card{background:#1c1c1e;border:1px solid #3b3b3b;border-radius:13px}
+.workspace-card .tiny{color:#a0a0a0}
+.workspace-title{color:#fff}
+.workspace-note{color:#979797}
+.sidebar-bottom{border-color:#2d2d2d}
+.avatar{background:#fff;border:1px solid #fff;color:#111;border-radius:10px}
+.user-email{color:#fff}
+.user-type{color:#929292}
+.sidebar-bottom .icon-btn{background:#222;border:1px solid #444;color:#eee}
+.sidebar-bottom .icon-btn:hover{background:#fff;color:#111}
+.main{background:radial-gradient(ellipse at 95% 0%,#e6e6e2 0%,transparent 42%),#f7f7f6}
+.topbar{background:#ffffffcf;backdrop-filter:blur(10px);border-bottom:1px solid #e5e5e2}
+.breadcrumb{color:#737373}
+.breadcrumb span{color:#aaa}
+.page-indicator{color:#111}
+.top-pill{background:#fff;border-color:#e1e1e1;color:#444}
+.status-dot,.status-dot.off{background:#111;box-shadow:0 0 0 3px #1111110d}
+.status-dot.off{background:#aaa}
+.icon-btn{background:#fff;border-color:#ddd;color:#252525}
+.icon-btn:hover{border-color:#111;color:#111;background:#f7f7f7}
+.eyebrow{color:#666;letter-spacing:2.4px;font-weight:900}
+.page-title{color:#101010;font-weight:840;letter-spacing:-1.9px}
+.subtitle{color:#696969}
+.btn{background:#fff;color:#121212;border-color:#d1d1d1;border-radius:10px;box-shadow:none}
+.btn:hover{background:#f2f2f1;border-color:#111;color:#111}
+.btn-primary{background:#111;color:#fff;border-color:#111;box-shadow:0 4px 14px #0000001a}
+.btn-primary:hover{background:#303030;color:#fff;border-color:#303030}
+.btn-ghost{background:#fff;color:#333;border-color:#ddd}
+.btn-danger{background:#fff;color:#111;border-color:#bbb}
+.btn-danger:hover{background:#eee;color:#111}
+.card{background:#fff;border:1px solid #e6e6e3;box-shadow:var(--shadow);border-radius:15px}
+.card-title,.section-title{color:#171717}
+.card-sub{color:#777}
+.metric::after{background:#00000006}
+.metric-icon,.metric-icon.green,.metric-icon.orange,.metric-icon.red{background:#f0f0ef;color:#111;border:1px solid #e9e9e7}
+.metric-value{color:#111;font-weight:840}
+.metric-label{color:#626262}
+.metric-foot{color:#999}
+.hero{background:linear-gradient(116deg,#0c0c0d 0%,#1c1c1c 72%,#303030 100%);border:1px solid #222;box-shadow:0 11px 30px #00000016;min-height:181px;border-radius:16px}
+.hero::before{border:1px solid #ffffff24;box-shadow:0 0 0 38px #ffffff07,0 0 0 76px #ffffff08}
+.hero .eyebrow{color:#aaa}
+.hero h2{color:#fff}
+.hero p{color:#b9b9b9}
+.hero .btn-primary{background:#fff;color:#111;border-color:#fff}
+.hero .btn-primary:hover{background:#e5e5e5;color:#111;border-color:#e5e5e5}
+.hero-glyph{background:linear-gradient(145deg,#fafafa,#777);border:1px solid #bbb;box-shadow:0 0 70px #ffffff25;transform:rotate(-13deg)}
+.hero-glyph .ico{color:#111}
+.mini-dot{background:#fff}
+.trend-graph{border-color:#d0d0d0}
+.bar{background:linear-gradient(180deg,#161616,#777)}
+.bar-label,.legend{color:#777}
+.record{border-color:#eee}
+.record-avatar{background:#f1f1ef;border:1px solid #e3e3e1;color:#111}
+.record-name,.record-price{color:#111}
+.record-note{color:#868686}
+.tag,.tag.green,.tag.violet,.tag.amber,.tag.rose,.tag.blue{
+ background:#f2f2f0;border:1px solid #dadad7;color:#444;
+}
+.tag.green{background:#111;color:#fff;border-color:#111}
+.tag.violet{background:#efefed;color:#1c1c1c;border-color:#ddd}
+.tag.amber{background:#e9e9e8;color:#494949;border-color:#cacaca}
+.tag.rose{background:#fafafa;color:#555;border-color:#bdbdbd}
+.tag.blue{background:#ededeb;color:#222;border-color:#bcbcbc}
+.empty{color:#777}
+.empty .ico{color:#777}
+.empty strong{color:#171717}
+.table-toolbar{border-color:#e8e8e6}
+.searchbox{background:#fafafa;border-color:#dededb;color:#676767}
+.searchbox:focus-within{border-color:#333}
+.searchbox input{color:#111}
+.searchbox input::placeholder,.control::placeholder{color:#929292}
+.filter{background:#fff;border-color:#d8d8d8;color:#555}
+.filter:hover{border-color:#111;color:#111}
+.filter.active{background:#111;border-color:#111;color:#fff}
+.datatable thead{background:#f8f8f7}
+.datatable th{color:#717171}
+.datatable td{color:#4a4a4a;border-color:#eee}
+.datatable tr:hover td{background:#fafafa}
+.cell-head{color:#111}
+.cell-sub{color:#777}
+.field label{color:#444}
+.control{background:#fff;color:#111;border-color:#d7d7d7}
+.control:focus{border-color:#222;box-shadow:0 0 0 3px #11111115}
+select.control{color:#111}
+.field-help{color:#888}
+.kb-a,.small-sub,.agent-desc,.flow-description{color:#737373}
+.kb-actions,.statline,.chat-header,.chat-compose{border-color:#e7e7e5}
+.agent-profile::before{background:#00000009}
+.agent-logo{background:#111;color:#fff;border-color:#111;box-shadow:0 10px 30px #00000011}
+.agent-name{color:#111}
+.statline{color:#777}
+.statline strong{color:#111}
+.chat-avatar{background:#111;color:#fff}
+.chat-status{color:#777}
+.chat-bubble.in{background:#111;color:#fff}
+.chat-bubble.out{background:#f2f2f0;border:1px solid #e3e3e1;color:#222}
+.notice,.notice.green{background:#f4f4f2;border-color:#ddd;color:#555}
+.flow-icon{color:#111;background:#eee}
+.switch{background:#ddd;border-color:#bbb}
+.switch::after{background:#fff}
+.switch:checked{background:#111;border-color:#111}
+.funnel-label{color:#5f5f5f}
+.funnel-barbox{background:#ebebeb}
+.funnel-bar{background:linear-gradient(90deg,#121212,#888)}
+.funnel-num{color:#111}
+.divider{background:#e8e8e6}
+.footnote{color:#787878}
+.auth-page{background:#f7f7f6}
+.auth-info{background:radial-gradient(circle at 80% 80%,#353535 0%,transparent 53%),linear-gradient(140deg,#070707,#181818);border-right:1px solid #222}
+.auth-info::after{border-color:#ffffff16;box-shadow:0 0 0 45px #ffffff06,0 0 0 90px #ffffff03}
+.auth-h{color:#fff}
+.auth-h em{color:#ccc}
+.auth-p{color:#bababa}
+.auth-point{color:#ddd}
+.auth-point .ico{color:#fff}
+.auth-bottom{color:#888}
+.auth-label{color:#666}
+.auth-title{color:#111}
+.auth-desc{color:#777}
+.auth-toggle{background:#f0f0ee;border-color:#dedede}
+.auth-toggle button{color:#777}
+.auth-toggle button.active{background:#111;color:#fff}
+.auth-divider{color:#777}
+.auth-divider::after,.auth-divider::before{background:#ddd}
+.demo-button{color:#111;background:#fff;border-color:#c6c6c6}
+.demo-button:hover{background:#eee}
+.auth-error{background:#f1f1f1;border-color:#bbb;color:#222}
+.modal-bg{background:#10101099}
+.modal{background:#fff;border-color:#e2e2e2;box-shadow:0 25px 90px #0004}
+.modal-top{border-color:#eee}
+.toast,.toast.error{background:#111;border:1px solid #777;color:#fff;box-shadow:0 12px 30px #0002}
+.loading .spinner{border-color:#ddd;border-top-color:#111}
+@media(max-width:1040px){.sidebar{box-shadow:15px 0 50px #00000033}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;transition-duration:.01ms!important;animation-duration:.01ms!important}}
+
+
+/* VORIX 1.2 — editorial typography. Monochrome theme remains unchanged. */
+:root{--font-ui:'Onest','Avenir Next','Segoe UI',Arial,sans-serif;--font-display:'Manrope','Onest','Avenir Next','Segoe UI',Arial,sans-serif}
+html{text-rendering:optimizeLegibility;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;font-synthesis:none}
+body,button,input,select,textarea{font-family:var(--font-ui);font-optical-sizing:auto}
+body{font-weight:450;line-height:1.58;letter-spacing:0}
+.brand-name,.brand-mark,.page-title,.auth-h,.auth-title,.hero h2,.metric-value,.card-title,.section-title,.agent-name{font-family:var(--font-display);font-optical-sizing:auto}
+.brand-name{font-size:20px;letter-spacing:-1.2px;font-weight:800}
+.brand-name small{font-family:var(--font-ui);font-size:10px;letter-spacing:.2px;font-weight:800}
+.brand-mark{font-weight:800;letter-spacing:-3.5px}
+.page-title{font-size:clamp(29px,3.1vw,41px);font-weight:800;letter-spacing:-1.75px;line-height:1.17}
+.auth-h{font-weight:800;letter-spacing:-3.4px;line-height:1.08}
+.auth-title{font-weight:800;letter-spacing:-1.1px}
+.hero h2{font-weight:800;letter-spacing:-1.25px;line-height:1.19}
+.metric-value{font-size:clamp(26px,2.35vw,32px);font-weight:800;letter-spacing:-1.05px;font-variant-numeric:tabular-nums}
+.card-title,.section-title,.agent-name{font-weight:750;letter-spacing:-.48px}
+.nav-item{font-weight:600;letter-spacing:-.05px;font-size:13px}
+.btn,.filter,.auth-toggle button,.demo-button{font-weight:700;letter-spacing:-.03px}
+.eyebrow,.side-label,.auth-label{font-family:var(--font-ui);font-weight:800;letter-spacing:1.65px}
+.subtitle,.card-sub,.kb-a,.agent-desc,.flow-description,.auth-p{letter-spacing:.05px;line-height:1.7}
+.datatable th{letter-spacing:.85px;font-weight:800}
+.datatable td,.datatable .cell-head{letter-spacing:0}
+.control,.searchbox input{font-size:13px;letter-spacing:0}
+.hero .eyebrow{letter-spacing:1.6px}
+.guide-intro{margin:0 0 16px;color:#575757;line-height:1.7}
+.guide-steps{display:grid;gap:10px}
+.guide-step{display:grid;grid-template-columns:30px 1fr;gap:11px;padding:13px;border:1px solid #e6e6e6;border-radius:12px;background:#fafafa}
+.guide-no{display:grid;place-items:center;width:30px;height:30px;background:#111;color:#fff;font-size:12px;border-radius:9px;font-weight:800}
+.guide-step strong{font-size:13px;color:#111}
+.guide-step p{font-size:12px;color:#666;line-height:1.6;margin:4px 0 0}
+.guide-caution{font-size:12px;line-height:1.7;margin:16px 0 0;padding:14px;border-radius:11px;background:#f2f2f2;color:#333;border:1px solid #ddd}
+.modal.guide-modal{max-width:680px;max-height:min(90vh,840px);overflow-y:auto}
+@media(max-width:640px){.page-title{font-size:30px;letter-spacing:-1.3px}.brand-name{font-size:19px}.auth-h{letter-spacing:-2px}.modal.guide-modal{max-height:88vh}}
+
+
+.vk-layout{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,.95fr);gap:18px;align-items:start}
+.vk-stack{display:grid;gap:17px;min-width:0}.vk-pad{padding:23px;min-width:0}
+.vk-form{display:grid;gap:14px;margin-top:18px}.vk-actions{display:flex;flex-wrap:wrap;gap:8px}
+.vk-toggle-row{display:flex;align-items:center;justify-content:space-between;gap:14px;border-top:1px solid #e6e6e6;padding:15px 0;color:#141414}
+.vk-toggle-row strong{font-size:12px}.vk-toggle-row p{margin:5px 0 0;font-size:11px;line-height:1.55;color:#777}
+.vk-toggle-row .switch{flex-shrink:0}.vk-confirm{display:flex;gap:10px;line-height:1.5;font-size:12px;align-items:flex-start;cursor:pointer;color:#333}
+.vk-confirm input{margin-top:3px;accent-color:#111}.vk-contact{display:flex;align-items:center;justify-content:space-between;gap:8px;border-top:1px solid #eee;padding:13px 0;font-size:12px}
+.vk-contact a{color:#222;text-decoration:underline;text-underline-offset:3px}
+.vk-feed{max-height:520px;overflow-y:auto;display:grid;gap:10px}.vk-msg{padding:13px;border-radius:12px;background:#f5f5f5;border:1px solid #eee;white-space:pre-wrap;font-size:12px;line-height:1.55;overflow-wrap:anywhere;color:#222}
+.vk-msg.out{background:#1d1d1d;color:#fff;border-color:#1d1d1d}.vk-msg-meta{font-size:10px;opacity:.6;margin-bottom:5px}
+.vk-empty{border:1px dashed #d3d3d3;color:#7b7b7b;border-radius:12px;padding:28px 15px;text-align:center;font-size:12px}
+.vk-error{margin:0 0 17px;background:#fff0f0!important;color:#7e2424!important;border-color:#f0b4b4!important}
+@media(max-width:850px){.vk-layout{grid-template-columns:1fr}}@media(max-width:500px){.vk-pad{padding:17px}}
+
+/* VK OAuth onboarding: high-contrast, mobile-first */
+.vk-steps{display:flex;flex-wrap:wrap;gap:9px;margin:0 0 18px}
+.vk-steps span{border:1px solid #ddd;border-radius:100px;padding:6px 9px;font-size:11px;color:#414141}
+.vk-steps b{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;background:#111;color:white;border-radius:50%;margin-right:4px}
+.vk-connect-button{min-height:48px;width:100%;justify-content:center}
+.vk-connect-button:disabled{opacity:.48;cursor:not-allowed}
+
+/* 2.0 — single-file portable connection dashboard */
+.cloud-info-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:11px;margin:16px 0 20px}
+.cloud-info-item{border:1px solid #e7e7e7;border-radius:13px;padding:16px;background:#fff;display:grid;gap:7px;min-width:0}
+.cloud-info-item .ico{color:#171717}.cloud-info-item strong{font-weight:800;font-size:13px}.cloud-info-item small{color:#666;line-height:1.5;font-size:11px}
+.cloud-offline-banner{display:flex;gap:12px;padding:15px 16px;border:1px solid #d8d8d8;background:#f7f7f5;border-radius:12px;color:#292929;margin:16px 0}
+.cloud-offline-banner p{font-size:12px;line-height:1.6;color:#666;margin:4px 0 0}
+.cloud-connect-box{display:grid;gap:13px;max-width:650px}
+.cloud-connect-box .footnote{line-height:1.6}.cloud-open-buttons{display:flex;flex-wrap:wrap;gap:9px}
+.cloud-step{display:flex;gap:11px;align-items:flex-start;border-top:1px solid #e8e8e8;padding:12px 0}
+.cloud-step:first-of-type{border:0}.cloud-step-num{display:grid;place-items:center;flex:0 0 26px;height:26px;border-radius:8px;color:#fff;background:#191919;font-size:11px;font-weight:800}
+.cloud-step div strong{display:block;color:#171717;font-size:12px}.cloud-step div p{margin:4px 0 0;color:#767676;font-size:12px;line-height:1.5}
+@media(max-width:620px){.cloud-info-grid{grid-template-columns:1fr}.cloud-info-item{grid-template-columns:24px 1fr;column-gap:9px}.cloud-info-item small{grid-column:2}.cloud-connect-box{max-width:100%}}
+
+/* VORIX AI 2.1 — Pure Mono / Motion. Visual-only refinement. */
+:root{
+  color-scheme:light;
+  --bg:#fafaf9;--bg2:#f5f5f4;--panel:#fff;--panel2:#f7f7f6;
+  --stroke:#e9e9e7;--stroke2:#d6d6d3;--text:#101010;
+  --muted:#737373;--muted2:#9a9a9a;--primary:#111;--primary2:#333;
+  --mint:#191919;--amber:#737373;--rose:#666;--r:13px;
+  --shadow:0 2px 12px rgba(13,13,13,.018);
+  --ease-out:cubic-bezier(.22,1,.36,1);
+  --ease-smooth:cubic-bezier(.4,0,.2,1);
+}
+html,body{background:#fafaf9!important;color:#111}
+body{font-size:13px;line-height:1.6;letter-spacing:-.06px}
+button,input,select,textarea{font:inherit}
+a{text-decoration:none;color:#111}
+a:hover{text-decoration:underline;text-underline-offset:3px}
+:focus-visible{outline:2px solid #111;outline-offset:3px}
+::selection{background:#101010;color:#fff}
+*{-webkit-tap-highlight-color:transparent}
+::-webkit-scrollbar{width:7px;height:7px}
+::-webkit-scrollbar-thumb{background:#c7c7c4;border:2px solid #fafaf9;border-radius:16px}
+/* Structure: white studio sidebar and quiet, spacious main canvas */
+.app-shell{grid-template-columns:247px minmax(0,1fr)}
+.sidebar{
+  width:auto; padding:27px 18px 19px;
+  color:#111;background:#fff;border-right:1px solid #e8e8e6;
+  box-shadow:none;scrollbar-width:thin
+}
+.brand{gap:12px;padding:1px 9px 34px}
+.brand-icon{width:38px;height:38px;background:#111;color:#fff;border:1px solid #111;border-radius:11px;box-shadow:none}
+.brand-mark{font-size:25px;letter-spacing:-3px}
+.brand-name{font-family:var(--font-display);font-size:21px;letter-spacing:-1.2px;color:#111;font-weight:850}
+.brand-name small{background:#111;color:#fff;font-size:9px;line-height:1.2;border-radius:3px;padding:3px 5px;font-weight:800}
+.nav-section{margin-bottom:11px}
+.nav-section-toggle{display:flex;justify-content:space-between;align-items:center;width:100%;border:0;border-radius:7px;background:transparent;cursor:pointer;padding:10px 12px 9px;color:#999;text-align:left;font-size:10px;font-weight:800;letter-spacing:1.1px;text-transform:uppercase;transition:color .18s ease,background .18s ease}
+.nav-section-toggle:hover{color:#111;background:#f7f7f6}
+.nav-chevron{width:8px;height:8px;border-right:1.4px solid currentColor;border-bottom:1.4px solid currentColor;transform:translateY(-2px) rotate(45deg);transition:transform .3s var(--ease-out)}
+.nav-section.collapsed .nav-chevron{transform:translateY(2px) rotate(-135deg)}
+.nav-section-body{display:grid;grid-template-rows:1fr;transition:grid-template-rows .36s var(--ease-out),opacity .3s ease;opacity:1}
+.nav-section.collapsed .nav-section-body{grid-template-rows:0fr;opacity:.2}
+.nav-group{min-height:0;overflow:hidden;display:grid;gap:3px;margin:0;padding:0 0 8px}
+.nav-item{
+  min-height:43px;padding:10px 12px;color:#606060;border:1px solid transparent;
+  border-radius:9px;font-size:12.5px;font-weight:650;background:transparent;
+  transition:background .23s ease,color .23s ease,border-color .23s ease,transform .23s var(--ease-out)
+}
+.nav-item .ico{color:#858585;transition:color .23s ease,transform .23s var(--ease-out)}
+.nav-item:hover{background:#f3f3f2;color:#111;transform:translateX(2px)}
+.nav-item:hover .ico{color:#111;transform:scale(1.06)}
+.nav-item.active{background:#111;color:#fff;border-color:#111}
+.nav-item.active .ico{color:#fff}
+.nav-item.active:hover{background:#222;transform:translateX(0)}
+.nav-tag{font-size:9px!important;background:#ededeb!important;color:#777!important;border-radius:4px!important;font-weight:750}
+.nav-item.active .nav-tag{background:#333!important;color:#f1f1f1!important}
+.sidebar-spacer{min-height:24px}
+.workspace-card{background:#f7f7f6;border:1px solid #eeeeed;box-shadow:none;padding:15px;border-radius:11px;margin:6px 2px 17px}
+.workspace-card .tiny{color:#999;font-size:9px;letter-spacing:1.2px}
+.workspace-title{color:#111;font-size:12px;letter-spacing:-.1px;margin:5px 0 3px}
+.workspace-note{color:#888;font-size:10px}
+.sidebar-bottom{border-top:1px solid #ededeb;padding:15px 4px 0}
+.avatar{background:#111;color:#fff;border-color:#111;border-radius:9px}
+.user-email{color:#161616;font-size:11px}.user-type{color:#888;font-size:10px}
+.sidebar-bottom .icon-btn{background:#fff;border-color:#e6e6e3;color:#555}
+.sidebar-bottom .icon-btn:hover{background:#111;color:#fff;border-color:#111}
+.main{background:#fafaf9!important;min-height:100vh}
+.topbar{height:78px;padding:0 clamp(22px,3.5vw,61px);background:#fafaf9!important;backdrop-filter:none;border-bottom:1px solid #ececea}
+.breadcrumb{font-size:11px;font-weight:730;color:#8a8a8a;letter-spacing:.05px}
+.breadcrumb span{margin:0 9px;color:#c4c4c3}
+.breadcrumb .page-indicator{color:#111}
+.top-pill{background:#fff;border:1px solid #e9e9e7;color:#777;border-radius:8px;font-size:10px;padding:8px 10px;font-weight:680}
+.status-dot,.status-dot.off{background:#111;box-shadow:none;width:6px;height:6px}
+.status-dot.off{background:#b5b5b3}
+.icon-btn{border:1px solid #e6e6e3;border-radius:9px;background:#fff;color:#222;transition:background .22s ease,color .22s ease,transform .28s var(--ease-out),border-color .22s ease}
+.icon-btn:hover{background:#111;color:#fff;border-color:#111;transform:translateY(-1px)}
+.menu-btn{position:relative}
+.menu-btn[aria-expanded="true"]{background:#111;color:#fff}
+.content{max-width:1560px;margin:0 auto;padding:42px clamp(22px,3.5vw,61px) 80px}
+.heading-row{margin-bottom:32px;gap:18px}
+.eyebrow{margin-bottom:10px;color:#898989;font-size:9px;letter-spacing:1.8px;font-weight:790}
+.page-title{font-size:clamp(31px,3.4vw,44px);font-weight:820;color:#0d0d0d;letter-spacing:-2.1px;line-height:1.12}
+.subtitle{font-size:12px;max-width:590px;line-height:1.75;color:#838383;margin-top:11px}
+/* Cards and buttons: no gradients, no glass effects, restrained edges */
+.grid{gap:14px}.dash-bottom{gap:14px;margin-top:14px}
+.card{background:#fff;border:1px solid #e9e9e7;border-radius:13px;box-shadow:none;min-width:0;transition:border-color .26s ease,box-shadow .3s ease,transform .38s var(--ease-out)}
+.card:hover{border-color:#d7d7d5;box-shadow:0 10px 30px rgba(0,0,0,.028)}
+.card-title,.section-title{font-size:13px;font-weight:760;color:#111;letter-spacing:-.25px}
+.card-sub,.small-sub{color:#8a8a8a;font-size:11px}
+.card-head{padding-top:22px}
+.card-body{padding-top:20px}
+.metric{padding:22px;min-height:154px}
+.metric::after{display:none}
+.metric-icon,.metric-icon.green,.metric-icon.orange,.metric-icon.red{width:34px;height:34px;background:#f7f7f6;color:#333;border:1px solid #ededeb;border-radius:9px;margin-bottom:22px}
+.metric-value{font-size:31px;letter-spacing:-1.15px;font-weight:800;color:#111}
+.metric-label{color:#646464;font-size:11px}.metric-foot{color:#a1a1a1}
+.btn{min-height:38px;display:inline-flex;align-items:center;justify-content:center;border:1px solid #dfdfdc;border-radius:9px;background:#fff;color:#171717;padding:10px 15px;font-size:11px;font-weight:740;box-shadow:none;transition:background .22s ease,color .22s ease,border-color .22s ease,transform .3s var(--ease-out),box-shadow .25s ease}
+.btn:hover{background:#f1f1f0;color:#111;border-color:#bdbdb9;transform:translateY(-1px)}
+.btn:active,.icon-btn:active{transform:scale(.975)}
+.btn-primary{background:#111;color:#fff;border-color:#111;box-shadow:none}
+.btn-primary:hover{background:#292929;color:#fff;border-color:#292929;box-shadow:0 6px 16px #00000012}
+.btn-ghost{background:#fff;color:#343434;border:1px solid #e2e2e0}
+.btn-small{padding:7px 11px;min-height:31px;font-size:10px}
+.btn-danger{background:#fff;color:#555;border-color:#ddd}
+.hero{background:#101010!important;border:1px solid #101010;border-radius:14px;padding:30px 32px;min-height:173px;box-shadow:none;margin-bottom:16px}
+.hero::before{display:none}
+.hero .eyebrow{color:#888}
+.hero h2{font-size:25px;letter-spacing:-1.15px;color:#fff}
+.hero p{color:#a8a8a8;font-size:11.5px;line-height:1.7}
+.hero .btn-primary{background:#fff;color:#111;border-color:#fff}
+.hero .btn-primary:hover{background:#e9e9e9;color:#111;border-color:#e9e9e9}
+.hero-glyph{width:85px;height:85px;border:1px solid #343434;border-radius:22px;background:#181818;box-shadow:none;transform:rotate(-9deg);margin-right:24px;transition:transform .6s var(--ease-out),border-color .3s ease}
+.hero:hover .hero-glyph{transform:rotate(0deg) scale(1.03);border-color:#777}
+.hero-glyph .ico{width:40px;height:40px;color:#fff}
+.bar{background:#121212;border-radius:5px 5px 1px 1px;transition:height .5s var(--ease-out),background .25s ease,transform .25s ease}
+.bar:hover{background:#777;transform:scaleX(1.08)}
+.record{border-color:#f0f0ef;padding:13px 0}
+.record-avatar{background:#f4f4f2;color:#111;border-color:#ededeb;border-radius:9px}
+.record-name,.record-price{color:#111}
+.notice,.notice.green{background:#f7f7f6;border-color:#e8e8e6;color:#666;border-radius:10px}
+.tag,.tag.green,.tag.violet,.tag.amber,.tag.rose,.tag.blue{border-radius:6px;font-size:10px;background:#f6f6f4;color:#5e5e5e;border:1px solid #e9e9e7}
+.tag.green{background:#111;color:#fff;border-color:#111}
+.tag.violet{background:#ededeb;color:#222;border-color:#dededc}
+.tag.rose{background:#fff;color:#555;border-color:#bdbdbd}
+.filter{border-radius:8px}.filter.active{background:#111;color:#fff}
+.searchbox,.control{border:1px solid #e2e2df;border-radius:9px;background:#fff;color:#111;transition:border-color .2s ease,box-shadow .2s ease}
+.searchbox:focus-within,.control:focus{border-color:#111;box-shadow:0 0 0 3px rgba(0,0,0,.055)}
+input[type=checkbox],input[type=radio]{accent-color:#111}
+.switch:checked{background:#111;border-color:#111}
+.table-toolbar{border-color:#ededeb}.datatable th{font-size:9px;color:#888;letter-spacing:.8px}
+.datatable tr{transition:background .2s ease}.datatable tr:hover td{background:#fafaf9}
+.kb-item,.flow-row,.vk-msg,.cloud-info-item{transition:background .22s ease,border-color .22s ease,transform .33s var(--ease-out)}
+.cloud-info-item{border-radius:11px;background:#fff;border-color:#ededeb}
+.cloud-info-item:hover{background:#fafaf9;transform:translateY(-2px)}
+.cloud-offline-banner{background:#f7f7f6;border-color:#e6e6e4}
+.cloud-step{border-color:#eee}
+.vk-pad{padding:25px}.vk-empty{background:#fafafa;border:1px dashed #dadad8}
+/* An animated single-page experience: low-amplitude entrance */
+@keyframes monoEnter{from{opacity:0;transform:translateY(13px)}to{opacity:1;transform:translateY(0)}}
+@keyframes monoFade{from{opacity:0}to{opacity:1}}
+@keyframes modalEnter{from{opacity:0;transform:translateY(12px) scale(.97)}to{opacity:1;transform:translateY(0) scale(1)}}
+@keyframes floatSubtle{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:translateY(0)}}
+.content>.heading-row{animation:monoEnter .42s var(--ease-out) both}
+.content>.hero,.content>.grid,.content>.dash-bottom,.content>.card,.content>.vk-layout,.content>.settings-layout,.content>.agent-layout,.content>.analytics-grid,.content>.notice{animation:monoEnter .53s var(--ease-out) both;animation-delay:.055s}
+.content>.grid+.grid,.content>.dash-bottom,.content>.hero+.grid{animation-delay:.1s}
+.content>.grid .card:nth-child(2){animation:floatSubtle .45s .07s both}
+.content>.grid .card:nth-child(3){animation:floatSubtle .45s .12s both}
+.content>.grid .card:nth-child(4){animation:floatSubtle .45s .17s both}
+.modal-bg{background:rgba(0,0,0,.5);backdrop-filter:blur(4px);animation:monoFade .2s ease both}
+.modal{background:#fff;border:1px solid #e7e7e4;border-radius:14px;box-shadow:0 28px 90px #00000025;animation:modalEnter .36s var(--ease-out) both}
+.modal-top{border-color:#eee}.modal-top h2{font-size:16px;letter-spacing:-.5px}
+.toast,.toast.error{border:1px solid #222;background:#111;color:#fff;border-radius:9px}
+.guide-step,.guide-caution{border-radius:10px}
+.auth-page{background:#fafaf9!important}
+.auth-info{background:#111!important;border-color:#111}
+.auth-info::after{display:none}
+.auth-info .brand-name{color:#fff}.auth-info .brand-icon{background:#fff;color:#111;border-color:#fff}
+.auth-info .brand-name small{background:#fff;color:#111}
+.auth-h{font-size:clamp(42px,5vw,70px);letter-spacing:-3.2px}
+.auth-h em{color:#888}.auth-p{color:#c1c1c1}
+.auth-toggle{background:#f5f5f3;border-color:#eaeae7;border-radius:9px}
+.auth-toggle button.active{background:#111;color:#fff;border-radius:7px}
+.auth-box{animation:monoEnter .48s var(--ease-out) both}
+.auth-bottom{color:#777}
+/* Mobile sidebar: slide + opacity fade without rerendering when toggled */
+@media(max-width:1040px){
+  .app-shell{grid-template-columns:1fr}
+  .sidebar{position:fixed;top:0;left:0;width:min(318px,86vw);height:100dvh;padding:26px 18px 22px;transform:translate3d(-105%,0,0);transition:transform .46s var(--ease-out);box-shadow:0 0 0 transparent;z-index:31;visibility:hidden}
+  .sidebar.open{transform:translate3d(0,0,0);box-shadow:18px 0 58px rgba(0,0,0,.09);visibility:visible}
+  .mobile-backdrop,.mobile-backdrop.visible{position:fixed;inset:0;display:block;z-index:25;background:rgba(0,0,0,.27);opacity:0;pointer-events:none;visibility:hidden;transition:opacity .36s ease,visibility .36s ease}
+  .mobile-backdrop.visible{opacity:1;pointer-events:auto;visibility:visible}
+  .menu-btn{display:grid}
+  .topbar{height:70px}
+}
+@media(max-width:760px){
+  .content{padding:31px 19px 68px}.topbar{padding:0 19px}
+  .heading-row{margin-bottom:24px}
+  .hero{padding:25px}
+  .hero h2{font-size:22px}
+  .card{border-radius:12px}
+}
+@media(max-width:500px){
+  .content{padding:26px 16px 65px}.topbar{padding:0 16px}
+  .top-actions{gap:7px}.top-actions .icon-btn{height:35px;width:35px}
+  .breadcrumb{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:135px}
+  .top-pill{font-size:10px;padding:7px 9px}
+  .page-title{font-size:32px;letter-spacing:-1.4px}
+  .subtitle{font-size:11px}
+  .metric{min-height:126px;padding:19px}
+  .metric-icon{margin-bottom:13px}
+  .hero-glyph{display:none}
+  .hero h2{font-size:21px}
+  .btn{padding:10px 13px}
+  .vk-pad{padding:20px}
+}
+@media(prefers-reduced-motion:reduce){
+ *,*::before,*::after{animation-duration:.01ms!important;animation-delay:0ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important}
+}
+
+</style>
+</head>
+<body><div id="app"><div class="loading"><div class="spinner"></div><div>Запускаем пространство...</div></div></div><div id="modal-root"></div><div id="toast-root" class="toast-holder"></div><input id="restore-file" type="file" accept="application/json,.json" hidden>
+<script>
+(()=>{'use strict';
+const $$=id=>document.getElementById(id);
+const ICONS={spark:'<path d="m12 2 1.8 6.2L20 10l-6.2 1.8L12 18l-1.8-6.2L4 10l6.2-1.8L12 2Z"/><path d="m19 16 .9 2.1L22 19l-2.1.9L19 22l-.9-2.1L16 19l2.1-.9L19 16Z"/>',grid:'<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',users:'<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>',bot:'<rect x="4" y="8" width="16" height="13" rx="3"/><path d="M12 8V4m-2 0h4M8 14h.01M16 14h.01M9 18h6"/>',book:'<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20M4 3v16.5M20 3H6.5A2.5 2.5 0 0 0 4 5.5v14A2.5 2.5 0 0 1 6.5 17H20z"/>',flow:'<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><path d="M10 6.5h4a4 4 0 0 1 4 4V14M6.5 10v4a4 4 0 0 0 4 4H14"/>',chart:'<path d="M3 3v18h18"/><path d="m7 15 4-5 4 3 5-7"/>',settings:'<path d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z"/><path d="m19.4 15 .1.1 1.3 1.1-1.4 2.4-1.8-.6a8.5 8.5 0 0 1-2 1.2l-.4 1.9h-2.8l-.4-1.9a8.5 8.5 0 0 1-2-1.2l-1.8.6-1.4-2.4L8.2 15a8.5 8.5 0 0 1 0-2.3l-1.3-1.1 1.4-2.4 1.8.6a8.5 8.5 0 0 1 2-1.2l.4-1.9h2.8l.4 1.9a8.5 8.5 0 0 1 2 1.2l1.8-.6 1.4 2.4-1.3 1.1a8.5 8.5 0 0 1 0 2.3z" transform="translate(-2 -2)"/>',plus:'<path d="M12 5v14M5 12h14"/>',arrow:'<path d="M5 12h14m-6-6 6 6-6 6"/>',chev:'<path d="m9 18 6-6-6-6"/>',search:'<circle cx="10.8" cy="10.8" r="7.4"/><path d="m16.4 16.4 4.2 4.2"/>',bell:'<path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/>',logout:'<path d="M10 17l5-5-5-5M15 12H3M12 3h7a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-7"/>',menu:'<path d="M4 6h16M4 12h16M4 18h16"/>',close:'<path d="M5 5l14 14M19 5 5 19"/>',edit:'<path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4L16.5 3.5Z"/>',trash:'<path d="M3 6h18M8 6V4h8v2M6 6l1 15h10l1-15M10 10v7M14 10v7"/>',send:'<path d="m22 2-7 20-4-9-9-4 20-7ZM11 13l11-11"/>',check:'<path d="m5 12 4 4L19 6"/>',layers:'<path d="m12 2 9 5-9 5-9-5 9-5ZM3 12l9 5 9-5M3 17l9 5 9-5"/>',coins:'<circle cx="12" cy="12" r="9"/><path d="M15 9c-1-.9-4.7-1.1-5.5.4-1.6 3 5.5 1.7 5.5 4.5-1 2-4.4 2-6 0M12 6v12"/>',message:'<path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6A8.4 8.4 0 0 1 12.5 3H13a8.5 8.5 0 0 1 8 8v.5Z"/>',download:'<path d="M12 3v12m-5-5 5 5 5-5M4 17v4h16v-4"/>',shield:'<path d="m12 2 8 4v6c0 5.5-3.4 8.5-8 10-4.6-1.5-8-4.5-8-10V6l8-4ZM9 12l2 2 4-4"/>',refresh:'<path d="M20 7v5h-5M4 17v-5h5M5.5 9a7.5 7.5 0 0 1 12-2l2.5 3M4 14l2.5 3a7.5 7.5 0 0 0 12-2"/>',calendar:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4M17 3v4M3 10h18"/>',link:'<path d="M10 13a5 5 0 0 0 7 .3l3-3a5 5 0 0 0-7-7l-1.8 1.8M14 11a5 5 0 0 0-7-.3l-3 3a5 5 0 0 0 7 7l1.8-1.8"/>',target:'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/>',lock:'<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0v3"/>',activity:'<path d="M3 12h4l3-8 4 16 3-8h4"/>',info:'<circle cx="12" cy="12" r="10"/><path d="M12 11v6M12 7h.01"/>',zap:'<path d="m13 2-9 12h7l-1 8 10-12h-7l0-8Z"/>',copy:'<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',heart:'<path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.6a5.5 5.5 0 0 0 0-7.8Z"/>'};
+const icon=(name,sz=18)=>`<svg aria-hidden="true" class="ico" style="width:${sz}px;height:${sz}px" viewBox="0 0 24 24">${ICONS[name]||ICONS.spark}</svg>`;
+const e=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt=n=>new Intl.NumberFormat('ru-RU',{maximumFractionDigits:0}).format(Number(n)||0);
+const money=n=>fmt(n)+' ₽';
+const DKEY='vorix_ai_offline_v13'; // Новый чистый кабинет. Прежние демоданные не импортируются автоматически.
+const statuses={new:['Новая','violet'],contact:['Связались','blue'],progress:['В работе','amber'],won:['Успешно','green'],lost:['Отказ','rose']};
+const NAV=[['grid','Обзор','overview'],['users','Заявки и CRM','leads'],['bot','Помощник','agent'],['book','База знаний','knowledge'],['flow','Автоматизация','flows'],['message','ВКонтакте','vk'],['chart','Аналитика','analytics'],['settings','Настройки','settings']];
+let mode='loading',authTab='login',page='overview',mob=false,modal='',leadFilter='all',leadSearch='',kbSearch='',data=null,me=null,chatBusy=false,vkState=null,vkBusy=false;
+const navFold={workspace:false,manage:false};
+const base=()=>({workspace:{name:'Моя компания',agent:'Помощник VORIX',tone:'friendly',greeting:'Здравствуйте! Чем могу помочь?'},email:'',ai_connected:false,leads:[],knowledge:[],messages:[],flows:[{key:'answer',enabled:true},{key:'lead',enabled:false}]});
+const clone=x=>JSON.parse(JSON.stringify(x));
+function loadDemo(){try{const s=JSON.parse(localStorage.getItem(DKEY));return s&&s.workspace&&Array.isArray(s.leads)&&Array.isArray(s.knowledge)&&Array.isArray(s.messages)?s:base()}catch{return base()}}
+function saveDemo(){if(mode==='demo')try{localStorage.setItem(DKEY,JSON.stringify(data))}catch{toast('Не удалось сохранить данные браузера','error')}}
+function nowDate(){return new Date().toISOString().replace('T',' ').slice(0,16)}
+function toast(message,type=''){const root=$$('toast-root'),div=document.createElement('div');div.className='toast '+type;div.textContent=message;root.appendChild(div);setTimeout(()=>div.remove(),3700)}
+async function api(path,method='GET',body){const opt={method,credentials:'same-origin',headers:{'X-Vorix-Request':'1'}};if(body!==undefined){opt.headers['Content-Type']='application/json';opt.body=JSON.stringify(body)}let response;try{response=await fetch('/api'+path,opt)}catch{throw Error('Нет соединения с сервером')};let res;try{res=await response.json()}catch{throw Error('Сервер вернул неверный ответ')};if(!response.ok)throw Error(res.error||'Ошибка сервера');return res}
+async function refresh(){if(mode==='online'){data=await api('/state');me={email:data.email,workspace:data.workspace.name,ai_connected:data.ai_connected}}render()}
+async function save(action,path,payload,onDemo){try{if(mode==='online'){await api(path,action,payload);await refresh()}else{onDemo();saveDemo();render()}return true}catch(err){toast(err.message,'error');return false}}
+const navTitle=()=>({overview:'Обзор',leads:'CRM и заявки',agent:'Помощник',knowledge:'База знаний',flows:'Автоматизация',analytics:'Аналитика',vk:'ВКонтакте',settings:'Настройки'}[page]||'Обзор');
+function brand(){return `<div class="brand"><div class="brand-icon"><span class="brand-mark">V</span></div><div class="brand-name">VORIX<small>AI</small></div></div>`}
+function render(){if(mode==='loading')return;if(mode==='auth'){renderAuth();return}const initials=(data.workspace.name||'AI').trim().slice(0,2).toUpperCase();$$('app').innerHTML=`<div class="app-shell"><div class="mobile-backdrop ${mob?'visible':''}" data-action="menuClose"></div><aside class="sidebar ${mob?'open':''}">${brand()}${navSection('РАБОЧЕЕ ПРОСТРАНСТВО',NAV.slice(0,5),'workspace')}${navSection('УПРАВЛЕНИЕ',NAV.slice(5),'manage')}<div class="sidebar-spacer"></div><div class="workspace-card"><div class="tiny">${mode==='demo'?'ЛОКАЛЬНОЕ ПРОСТРАНСТВО':'ВАШЕ ПРОСТРАНСТВО'}</div><div class="workspace-title">${e(data.workspace.name)}</div><div class="workspace-note">${mode==='demo'?'Данные только в этом браузере':'Защищено входом в кабинет'}</div></div><div class="sidebar-bottom"><div class="avatar">${e(initials)}</div><div style="min-width:0;flex:1"><div class="user-email">${e(data.email||'На этом устройстве')}</div><div class="user-type">${mode==='demo'?'Локальный режим':'Администратор'}</div></div><button class="icon-btn" title="${mode==='demo'?'Настройки':'Выйти'}" data-action="${mode==='demo'?'goSettings':'logout'}">${icon('logout',16)}</button></div></aside><main class="main"><header class="topbar"><div class="top-left"><button class="icon-btn menu-btn" data-action="menuToggle" aria-label="Открыть меню" aria-expanded="false">${icon('menu')}</button><div class="breadcrumb">VORIX AI <span>/</span> <span class="page-indicator">${e(navTitle())}</span></div></div><div class="top-actions"><div class="top-pill desktop-only">${icon(data.ai_connected?'bot':'book',15)} ${data.ai_connected?'Gemini подключён':'Без нейросети · база знаний'}</div><div class="top-pill"><span class="status-dot ${mode==='demo'?'off':''}"></span>${mode==='demo'?'Локально':'Сервер'}</div><button class="icon-btn" data-action="openGuide" aria-label="Как пользоваться VORIX AI" title="Как пользоваться">${icon('info',17)}</button><button class="icon-btn" data-action="goSettings" title="Настройки">${icon('settings',17)}</button></div></header><div class="content" id="page-content">${pageView()}</div></main></div>`;}
+function navSection(label,items,key){const collapsed=!!navFold[key];return `<section class="nav-section ${collapsed?'collapsed':''}" data-nav-section="${key}"><button type="button" class="nav-section-toggle" data-nav-group="${key}" aria-expanded="${!collapsed}" aria-controls="nav-${key}"><span>${e(label)}</span><span class="nav-chevron" aria-hidden="true"></span></button><div class="nav-section-body"><div class="nav-group" id="nav-${key}">${items.map(row=>nav(row)).join('')}</div></div></section>`}
+function setMobileMenu(open){mob=!!open;const sidebar=document.querySelector('.sidebar'),backdrop=document.querySelector('.mobile-backdrop'),button=document.querySelector('.menu-btn');sidebar?.classList.toggle('open',mob);backdrop?.classList.toggle('visible',mob);if(button){button.setAttribute('aria-expanded',String(mob));button.setAttribute('aria-label',mob?'Закрыть меню':'Открыть меню')}document.body.style.overflow=mob?'hidden':''}
+function nav([i,label,id]){return `<button type="button" class="nav-item ${page===id?'active':''}" data-page="${id}" aria-current="${page===id?'page':'false'}">${icon(i,18)}<span>${e(label)}</span>${id==='agent'?'<span class="nav-tag">LOCAL</span>':''}</button>`}
+function heading(ey,txt,sub,actions=''){return `<div class="heading-row"><div><div class="eyebrow">${e(ey)}</div><h1 class="page-title">${e(txt)}</h1><p class="subtitle">${e(sub)}</p></div>${actions?`<div class="h-actions">${actions}</div>`:''}</div>`}
+function actionBtn(label,action,kind='btn-primary',ico='plus'){return `<button class="btn ${kind}" data-action="${action}">${icon(ico,16)}${e(label)}</button>`}
+function tag(status){const [name,cls]=statuses[status]||statuses.new;return `<span class="tag ${cls}">${e(name)}</span>`}
+function initials(n){return String(n||'AI').trim().split(/\s+/).map(s=>s[0]).slice(0,2).join('').toUpperCase()}
+function metric(iconName,value,label,foot,cls=''){return `<div class="card metric"><div class="metric-icon ${cls}">${icon(iconName,18)}</div><div class="metric-value">${e(value)}</div><div class="metric-label">${e(label)}</div><div class="metric-foot">${e(foot)}</div></div>`}
+function activity(){const ds=Array.from({length:7},(_,i)=>{const d=new Date();d.setDate(d.getDate()-6+i);return {iso:[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-'),label:String(d.getDate()).padStart(2,'0')+'.'+String(d.getMonth()+1).padStart(2,'0')}});const vals=ds.map(x=>data.leads.filter(l=>String(l.created_at||'').slice(0,10)===x.iso).length);const max=Math.max(...vals,0);if(!max)return empty('Нет активности за неделю','Новые заявки появятся здесь после их добавления.');return `<div class="trend-graph">${ds.map((d,i)=>`<div class="bar-wrap"><div title="${vals[i]} заявок" class="bar" style="height:${Math.round(vals[i]/max*100)}%"></div><div class="bar-label">${d.label}</div></div>`).join('')}</div><div class="legend"><span><i class="mini-dot"></i>Созданные заявки за 7 дней</span><span>${vals.reduce((a,b)=>a+b,0)} шт.</span></div>`}
+function overview(){const leads=data.leads,won=leads.filter(x=>x.status==='won'),pipeline=leads.filter(x=>!['won','lost'].includes(x.status)),val=won.reduce((s,x)=>s+Number(x.value||0),0);return `${heading('CONTROL CENTER','Ваш бизнес. В одном месте.','От заявок до автоматизации — ключевые процессы под вашим контролем.',actionBtn('Новая заявка','leadNew'))}<section class="hero"><div><div class="eyebrow">WORKSPACE · V2.1</div><h2>Один центр управления. Больше ясности.</h2><p>Создайте базу знаний, настройте помощника и ведите клиентов без десятков разрозненных таблиц.</p><div style="margin-top:18px">${actionBtn('Открыть помощника','goAgent','btn-primary','spark')}</div></div><div class="hero-glyph">${icon('spark',54)}</div></section><section class="grid cols4">${metric('users',String(leads.length),'Всего заявок','За всё время')}${metric('activity',String(pipeline.length),'В работе','Активные сделки','orange')}${metric('coins',money(val),'Закрыто успешно','Потенциальная сумма сделок','green')}${metric('message',String(data.messages.filter(m=>m.direction==='in').length),'Обращения к агенту','Сообщения во внутреннем чате','red')}</section><section class="dash-bottom"><div class="card"><div class="card-head"><div><div class="card-title">Активность</div><div class="card-sub">Новые заявки за последние семь дней</div></div><span class="tag violet">7 дней</span></div><div class="card-body">${activity()}</div></div><div class="card"><div class="card-head"><div><div class="card-title">Последние заявки</div><div class="card-sub">Контролируйте этапы работы</div></div><button class="btn btn-small btn-ghost" data-page="leads">Все заявки ${icon('arrow',13)}</button></div><div class="card-body">${leads.length?leads.slice(0,5).map(l=>`<div class="record"><div class="record-avatar">${e(initials(l.name))}</div><div style="min-width:0;flex:1"><div class="record-name">${e(l.name)}</div><div class="record-note">${e(l.company||l.source)}</div></div><div class="record-end"><div class="record-price">${money(l.value)}</div>${tag(l.status)}</div></div>`).join(''):empty('Заявок пока нет','Создайте первую заявку через кнопку выше.')}</div></div></section><section class="grid cols3" style="margin-top:17px"><div class="card" style="padding:22px"><div style="display:flex;gap:11px;align-items:center;margin-bottom:10px;color:#111">${icon('bot',22)}<strong>Помощник</strong></div><p class="small-sub" style="margin:0 0 14px">Ответы по вашим вопросам и правилам, без внешних сервисов.</p><button data-page="agent" class="btn btn-small btn-ghost">Настроить ${icon('arrow',14)}</button></div><div class="card" style="padding:22px"><div style="display:flex;gap:11px;align-items:center;margin-bottom:10px;color:#111">${icon('book',22)}<strong>База знаний</strong></div><p class="small-sub" style="margin:0 0 14px">${data.knowledge.length} материалов — знания, на которые опирается ассистент.</p><button data-page="knowledge" class="btn btn-small btn-ghost">Управлять ${icon('arrow',14)}</button></div><div class="card" style="padding:22px"><div style="display:flex;gap:11px;align-items:center;margin-bottom:10px;color:#111">${icon('flow',22)}<strong>Автоматизации</strong></div><p class="small-sub" style="margin:0 0 14px">Правила ответов и записи обращений из внутреннего чата.</p><button data-page="flows" class="btn btn-small btn-ghost">Открыть ${icon('arrow',14)}</button></div></section>`}
+function empty(t,sub){return `<div class="empty">${icon('layers',36)}<strong>${e(t)}</strong><p>${e(sub)}</p></div>`}
+function leadsView(){let records=data.leads.filter(x=>(leadFilter==='all'||x.status===leadFilter)&&[x.name,x.company,x.phone,x.source,x.note].join(' ').toLowerCase().includes(leadSearch.toLowerCase()));return `${heading('PIPELINE / CRM','Заявки и клиенты','Ведите сделки, сохраняйте контакты и отслеживайте работу с клиентами.',actionBtn('Добавить клиента','leadNew'))}<div class="card data-card"><div class="table-toolbar"><div class="searchbox">${icon('search',16)}<input id="leads-search" placeholder="Поиск по клиентам..." value="${e(leadSearch)}" autocomplete="off" aria-label="Поиск заявок"></div><div class="filters">${[['all','Все'],['new','Новые'],['contact','Контакт'],['progress','В работе'],['won','Успешно']].map(([k,v])=>`<button data-filter="${k}" class="filter ${leadFilter===k?'active':''}">${v}</button>`).join('')}</div></div>${records.length?`<div class="table-scroll"><table class="datatable"><thead><tr><th>Клиент</th><th>Источник</th><th>Статус</th><th>Сумма</th><th>Дата</th><th style="text-align:right">Действия</th></tr></thead><tbody>${records.map(l=>`<tr><td><div class="cell-head">${e(l.name)}</div><div class="cell-sub">${e(l.company||l.phone||'Частный клиент')}</div></td><td>${e(l.source)}</td><td>${tag(l.status)}</td><td class="cell-head">${money(l.value)}</td><td>${e((l.created_at||'').slice(0,10))}</td><td><div class="cell-actions"><button class="icon-btn" title="Редактировать" data-action="leadEdit" data-id="${l.id}">${icon('edit',15)}</button><button class="icon-btn" title="Удалить" data-action="leadDelete" data-id="${l.id}">${icon('trash',15)}</button></div></td></tr>`).join('')}</tbody></table></div>`:empty('Ничего не найдено','Попробуйте другой поиск или добавьте нового клиента.')}<div class="footnote" style="padding:15px 21px;border-top:1px solid #2d2f3c">Показано: ${records.length} из ${data.leads.length} · Информация хранится ${mode==='demo'?'локально в браузере':'в отдельном пространстве компании'}.</div></div>`}
+function kbView(){const arr=data.knowledge.filter(q=>(q.question+' '+q.answer).toLowerCase().includes(kbSearch.toLowerCase()));return `${heading('KNOWLEDGE SYSTEM','База знаний','Именно отсюда Помощник берёт факты о ваших услугах, ценах и правилах.',actionBtn('Добавить ответ','kbNew'))}<div class="notice" style="margin-bottom:18px">${icon('info',16)} Указывайте только проверенную информацию. Помощник ищет подходящий ответ только в заполненной вами базе знаний — без нейросетей и внешних запросов.</div><div class="table-toolbar" style="border:1px solid #2c2d3b;border-radius:13px;margin-bottom:17px"><div class="searchbox" style="width:100%;max-width:420px">${icon('search',16)}<input id="kb-search" placeholder="Искать вопрос или ответ..." value="${e(kbSearch)}"></div><span style="font-size:11px;color:#777">Записей: ${arr.length}</span></div>${arr.length?`<div class="grid cols3">${arr.map(row=>`<div class="card kb-card"><div style="display:flex;justify-content:space-between"><span class="tag violet">ВОПРОС / ОТВЕТ</span>${icon('book',17)}</div><div class="kb-q">${e(row.question)}</div><div class="kb-a">${e(row.answer)}</div><div class="kb-actions"><span class="card-sub">${e((row.created_at||'').slice(0,10))}</span><div class="cell-actions"><button class="icon-btn" title="Изменить" data-action="kbEdit" data-id="${row.id}">${icon('edit',14)}</button><button class="icon-btn" title="Удалить" data-action="kbDelete" data-id="${row.id}">${icon('trash',14)}</button></div></div></div>`).join('')}</div>`:empty('База знаний пуста','Добавьте первые вопросы и ответы, чтобы ассистент мог помогать клиентам.')}`}
+function agentView(){return `${heading('AI ASSISTANT','Помощник VORIX',mode==='online'&&data.ai_connected?'Gemini отвечает через сервер с опорой на вашу базу знаний.':'Для настоящего Gemini запустите сервер с секретным ключом. Сейчас доступны ответы по базе знаний.',actionBtn('Настроить помощника','goSettings','btn-ghost','settings'))}<div class="agent-layout"><div style="display:flex;flex-direction:column;gap:17px"><div class="card agent-profile"><div class="agent-logo">${icon('bot',32)}</div><div class="agent-name">${e(data.workspace.agent)}</div><p class="agent-desc">Помощник компании «${e(data.workspace.name)}». ${mode==='online'&&data.ai_connected?'Подключена модель Gemini через Python-сервер.':'Без ключа ищет ответы в базе знаний.'}</p><span class="tag green">${mode==='online'&&data.ai_connected?'Gemini · сервер':'База знаний · локально'}</span><div style="margin-top:23px"><div class="statline"><span>Компания</span><strong>${e(data.workspace.name)}</strong></div><div class="statline"><span>Вопросов в базе</span><strong>${data.knowledge.length}</strong></div><div class="statline"><span>Стиль общения</span><strong>${data.workspace.tone==='formal'?'Деловой':'Дружелюбный'}</strong></div><div class="statline"><span>Ваших сообщений</span><strong>${data.messages.filter(m=>m.direction==='in').length}</strong></div></div></div><div class="notice">${icon('info',17)} ${mode==='online'&&data.ai_connected?'При ответе через Gemini текст вопроса и часть базы знаний отправляются Google. Проверяйте цены, адреса и обещания перед использованием с клиентами.':'В данном режиме нет генеративной нейросети: ответы выбираются локально из сохранённых данных. Для Gemini нужен запуск с ключом на сервере.'}</div></div><div class="card chat-card"><div class="chat-header"><div class="chat-avatar">${icon('message',22)}</div><div style="flex:1"><div class="chat-name">Внутренний чат</div><div class="chat-status">Для ваших вопросов и проверки базы знаний</div></div><span class="tag green">${mode==='online'&&data.ai_connected?'GEMINI':'LOCAL'}</span></div><div class="chat-feed" id="chat-feed">${(data.messages||[]).slice(-32).map(m=>`<div class="chat-bubble ${m.direction==='in'?'in':'out'}">${e(m.text)}<span class="chat-meta">${e(m.direction==='in'?'Вы':m.mode||'Помощник')}</span></div>`).join('')||`<div class="chat-bubble out">${e(data.workspace.greeting)}<span class="chat-meta">Помощник</span></div>`}</div><form class="chat-compose" id="chat-form"><input class="control" id="chat-input" name="chat-input" maxlength="2000" placeholder="Задайте свой вопрос..." required autocomplete="off"><button class="btn btn-primary" ${chatBusy?'disabled':''} type="submit" aria-label="Отправить">${icon(chatBusy?'refresh':'send',17)}</button></form></div></div>`}
+function flowsView(){const arr=[{key:'answer',icon:'message',name:'Ответы по базе знаний',desc:'При наличии серверного ключа отвечает Gemini. Без него или при ошибке используется база знаний.'},{key:'lead',icon:'users',name:'Сохранять сообщения как обращения',desc:'Каждое новое сообщение внутреннего чата сохраняется в CRM как обращение без выдуманного имени клиента.'}];return `${heading('RULE ENGINE','Автоматизация','Рабочие локальные правила. Для их использования не нужны внешние сервисы.')}<div class="notice" style="margin-bottom:19px">${icon('info',17)} Правила раздела применяются к внутреннему чату. Внешние сообщения VK обрабатываются отдельно в разделе «ВКонтакте».</div><div class="grid cols2">${arr.map(row=>{const flow=data.flows.find(x=>x.key===row.key);return `<div class="card flow-card"><div class="flow-icon">${icon(row.icon,21)}</div><div class="flow-detail"><div class="flow-name">${e(row.name)}</div><div class="flow-description">${e(row.desc)}</div><div style="margin-top:12px"><span class="tag green">Работает локально</span></div></div><input aria-label="${e(row.name)}" type="checkbox" data-flow="${row.key}" class="switch" ${flow&&flow.enabled?'checked':''}></div>`}).join('')}</div>`}
+function analyticsView(){const leads=data.leads,total=leads.length,won=leads.filter(x=>x.status==='won').length,sum=leads.filter(x=>x.status==='won').reduce((s,x)=>s+Number(x.value||0),0), sources={};leads.forEach(x=>sources[x.source]=(sources[x.source]||0)+1);const count={};Object.keys(statuses).forEach(s=>count[s]=leads.filter(x=>x.status===s).length);return `${heading('BUSINESS INTELLIGENCE','Аналитика','Результаты по реальным записям вашего кабинета — без придуманной статистики.',actionBtn('Экспорт заявок','exportCsv','btn-ghost','download'))}<div class="grid cols4">${metric('users',total,'Всего заявок','За всё время')}${metric('target',total?Math.round(won/total*100)+'%':'0%','Доля успешных','От всех заявок','green')}${metric('coins',money(sum),'Успешные сделки','Сумма полей «Сумма»','orange')}${metric('message',data.messages.filter(m=>m.direction==='in').length,'Тестовые сообщения','Внутри платформы')}</div><div class="analytics-grid" style="margin-top:18px"><div class="card"><div class="card-head"><div><div class="card-title">Воронка заявок</div><div class="card-sub">Распределение по текущим статусам</div></div></div><div class="card-body">${Object.entries(statuses).map(([key,[text]])=>`<div class="funnel-item"><div class="funnel-label">${e(text)}</div><div class="funnel-barbox"><div class="funnel-bar" style="width:${total?Math.max(0,count[key]/total*100):0}%"></div></div><div class="funnel-num">${count[key]}</div></div>`).join('')}</div></div><div class="card"><div class="card-head"><div><div class="card-title">Источники заявок</div><div class="card-sub">Откуда приходят обращения</div></div></div><div class="card-body">${Object.entries(sources).sort((a,b)=>b[1]-a[1]).map(([name,count])=>`<div class="record"><div class="record-avatar">${icon('link',17)}</div><div class="record-name" style="flex:1">${e(name)}</div><span class="tag violet">${count} шт.</span></div>`).join('')||empty('Нет данных','Добавьте заявки, чтобы увидеть источники.')}</div></div></div><div class="notice" style="margin-top:17px">${icon('info',17)} Данные аналитики рассчитываются из сохранённых заявок. Доход — сумма выбранных сделок, а не бухгалтерская выручка.</div>`}
+function settingsView(){const w=data.workspace;return `${heading('PREFERENCES','Настройки пространства','Название компании, стиль общения и базовые параметры цифрового администратора.')}<div class="settings-layout"><div class="card settings-card"><div class="section-title">Профиль компании и помощник</div><p class="small-sub">Настройки применяются к тестовым ответам и применяются только внутри платформы.</p><form id="settings-form" class="form-grid"><div class="field wide"><label for="s-name">Название компании</label><input class="control" id="s-name" name="name" value="${e(w.name)}" maxlength="100" required></div><div class="field"><label for="s-agent">Имя помощника</label><input class="control" id="s-agent" name="agent" value="${e(w.agent)}" maxlength="70" required></div><div class="field"><label for="s-tone">Стиль общения</label><select class="control" id="s-tone" name="tone"><option value="friendly" ${w.tone==='friendly'?'selected':''}>Дружелюбный</option><option value="formal" ${w.tone==='formal'?'selected':''}>Деловой</option></select></div><div class="field wide"><label for="s-greeting">Приветственное сообщение</label><textarea class="control" id="s-greeting" name="greeting" maxlength="500">${e(w.greeting)}</textarea></div><div class="field wide"><button type="submit" class="btn btn-primary" style="align-self:flex-start">${icon('check',17)} Сохранить изменения</button></div></form></div><div style="display:grid;gap:17px;align-content:start"><div class="card settings-card"><div class="section-title">Статус системы</div><div class="statline"><span>Режим</span><strong>${mode==='demo'?'В браузере':'Локальный сервер'}</strong></div><div class="statline"><span>Помощник</span><strong>${mode==='online'&&data.ai_connected?'Gemini · API через сервер':'Поиск по базе знаний'}</strong></div><div class="statline"><span>База знаний</span><strong>${data.knowledge.length} записей</strong></div><div class="statline"><span>Клиентов в CRM</span><strong>${data.leads.length}</strong></div></div><div class="card settings-card"><div class="section-title">Хранение и данные</div><p class="footnote">${mode==='demo'?'Вы используете автономную версию. Информация сохраняется только в localStorage этого браузера и может исчезнуть при очистке данных сайта.':'Вы работаете в серверном режиме. Данные хранятся в SQLite в личном пространстве вашей компании.'}</p><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:18px">${actionBtn('Экспорт CSV','exportCsv','btn-ghost','download')}${actionBtn('Сохранить копию JSON','backupJson','btn-ghost','download')}${mode==='demo'?actionBtn('Восстановить JSON','restoreJson','btn-ghost','upload'):''}${mode==='demo'?actionBtn('Очистить локальные данные','resetDemo','btn-danger','refresh'):''}</div></div><div class="notice">${icon('shield',16)} Для реального коммерческого запуска потребуются HTTPS, защищённый хостинг, резервные копии и дополнительные меры безопасности. Этот сервер предназначен для локальной разработки.</div></div></div>`}
+async function loadVK(){
+ if(mode!=='online')return;
+ try{vkState=await api('/vk/status');if(page==='vk')render();}
+ catch(ex){toast(ex.message,'error')}
+}
+// Cloud address only; NO TOKENS and NO VK API secrets are stored here.
+const CLOUD_URL_KEY='vorix_ai_cloud_url_v2';
+function readCloudUrl(){try{return localStorage.getItem(CLOUD_URL_KEY)||''}catch{return ''}}
+function normalizeCloudUrl(str){
+ let u;try{u=new URL(String(str||'').trim())}catch{throw Error('Введите полный адрес, например https://название.onrender.com')}
+ if(u.protocol!=='https:' && !(u.protocol==='http:'&&['localhost','127.0.0.1'].includes(u.hostname)))throw Error('Для облака требуется https:// адрес');
+ if(u.username||u.password)throw Error('Укажите обычный адрес без логина или пароля');
+ if(u.search||u.hash)throw Error('Укажите только адрес сервиса, без параметров');
+ return u.origin;
+}
+function localCloudView(){
+ const url=readCloudUrl();
+ return `${heading('VK COMMUNITY','ВКонтакте','Подключение сообщества через VK ID и работа с сообщениями — в облачном кабинете.')}
+ <div class="cloud-offline-banner">${icon('info',21)}<div><strong>Сейчас открыт автономный HTML-файл</strong><p>CRM, база знаний, внутренний помощник и статистика работают на этом устройстве. Сообщения ВКонтакте, OAuth и автоматические ответы требуют постоянно работающего сервера с разрешениями VK. Один HTML не может заменять сервер.</p></div></div>
+ <div class="cloud-info-grid">
+  <div class="cloud-info-item">${icon('users',22)}<strong>VK ID</strong><small>Владелец входит через ВКонтакте и подтверждает права на сообщество.</small></div>
+  <div class="cloud-info-item">${icon('message',22)}<strong>Входящие</strong><small>Сервер получает сообщения сообщества и может сохранить их в CRM.</small></div>
+  <div class="cloud-info-item">${icon('shield',22)}<strong>Разрешённая отправка</strong><small>Для первого обращения нужны согласие человека и разрешение VK, массовой рассылки нет.</small></div>
+ </div>
+ <div class="vk-layout">
+  <div class="vk-stack">
+   <div class="card vk-pad"><div class="section-title">Открыть облачный VORIX AI</div>
+    <p class="small-sub">Когда администратор опубликует проект на Render, укажи здесь его адрес. После перехода откроется онлайн-версия с входом и подключением VK-сообщества.</p>
+    <form id="cloud-url-form" class="cloud-connect-box" autocomplete="off">
+     <div class="field"><label>Адрес опубликованного сервиса</label><input class="control" name="url" type="url" inputmode="url" maxlength="280" placeholder="https://мой-сервис.onrender.com" value="${e(url)}" required></div>
+     <div class="cloud-open-buttons"><button class="btn btn-primary" type="submit">${icon('arrow',16)} Сохранить и открыть</button>${url?`<button class="btn btn-ghost" type="button" data-action="cloudOpen">Открыть сохранённый адрес</button><button class="btn btn-ghost" type="button" data-action="cloudClear">Очистить адрес</button>`:''}</div>
+     <p class="footnote">Сохраняется только публичный адрес сайта, не пароль и не токен. Пока сервер Render не развёрнут, подключить VK из одного файла невозможно.</p>
+    </form>
+   </div>
+   <div class="card vk-pad"><div class="section-title">Что доступно прямо сейчас</div>
+    <div class="vk-toggle-row"><div><strong>CRM и заявки</strong><p>Добавляй клиентов, меняй статусы и суммы.</p></div>${icon('check',18)}</div>
+    <div class="vk-toggle-row"><div><strong>База знаний</strong><p>Создавай вопросы и ответы для помощника.</p></div>${icon('check',18)}</div>
+    <div class="vk-toggle-row"><div><strong>Внутренний чат</strong><p>Тестовые ответы по базе знаний без внешней нейросети.</p></div>${icon('check',18)}</div>
+    <div class="vk-toggle-row"><div><strong>VK-автоответы</strong><p>Станут доступны после размещения серверной части и подтверждения VK.</p></div>${icon('calendar',18)}</div>
+   </div>
+  </div>
+  <div class="vk-stack"><div class="card vk-pad"><div class="section-title">Как подключается клиент</div>
+    ${[['Открывает сайт','Заходит по опубликованной HTTPS-ссылке VORIX AI.'],['Создаёт кабинет','Входит в своё пространство компании.'],['Выбирает сообщество','Указывает ID или ссылку сообщества.'],['Подтверждает права','Проходит официальную авторизацию ВКонтакте.'],['Включает автоответы','Сообщения принимаются сервером и обрабатываются по правилам.']].map(([t,d],i)=>`<div class="cloud-step"><span class="cloud-step-num">${i+1}</span><div><strong>${t}</strong><p>${d}</p></div></div>`).join('')}
+    <div class="notice" style="margin-top:12px">Реальная авторизация доступна только после настройки VK-приложения и OAuth callback на опубликованном сервере. В этой копии HTML доступен только переход к нему.</div>
+   </div></div>
+ </div>`;
+}
+function vkView(){
+ const root=heading('VK COMMUNITY','ВКонтакте','Сообщения сообщества, автоматические ответы и разрешённые личные обращения.',mode==='online'?actionBtn('Обновить','vkReload','btn-ghost','refresh'):'');
+ if(mode!=='online')return localCloudView();
+ if(!vkState)return `${root}<div class="card vk-pad">Загружаем состояние ВКонтакте…</div>`;
+ const v=vkState;
+ const conn=v.connected;
+ const history=(v.messages||[]).slice(-35);
+ const contacts=v.contacts||[];
+ return `${root}
+ <section class="grid cols4" style="margin-bottom:18px">
+  ${metric('message',String(v.received||0),'Получено в этом запуске','Новые сообщения VK')}
+  ${metric('send',String(v.sent||0),'Отправлено','С момента подключения')}
+  ${metric('users',String(contacts.length),'Контакты','До 40 последних')}
+  ${metric('shield',conn?'Активно':'Не подключено','Сообщество',conn?'ID '+v.group_id:'Нет доступа к VK')}
+ </section>
+ ${v.error?`<div class="notice vk-error">Ошибка соединения: ${e(v.error)}</div>`:''}
+ <div class="vk-layout">
+ <div class="vk-stack">
+  <div class="card vk-pad">
+   <div class="section-title">${conn?'Сообщество подключено':'Подключить сообщество'}</div>
+   <p class="small-sub">${conn?'Состояние: '+e(v.status)+'. Сообщество авторизовано. После перезапуска тестового сервера потребуется повторное разрешение.':'Войдите в VK, подтвердите право управлять сообщениями сообщества. Никаких токенов и Termux вводить не нужно.'}</p>
+   ${v.oauth_feedback?`<div class="notice vk-error" role="alert">${e(v.oauth_feedback)}</div>`:''}
+   ${conn?`<div class="vk-actions"><a target="_blank" rel="noopener noreferrer" href="https://vk.com/club${Number(v.group_id)}" class="btn btn-ghost">Открыть сообщество</a><button class="btn btn-ghost" data-action="vkDisconnect">Отключить</button></div>`:
+   `<form id="vk-oauth-form" class="vk-form" autocomplete="off">
+    <div class="vk-steps"><span><b>1</b> Введите ссылку</span><span><b>2</b> Войдите в VK</span><span><b>3</b> Разрешите сообщения</span></div>
+    <div class="field"><label>ID сообщества или ссылка вида vk.com/club123456</label><input class="control" name="group" inputmode="text" maxlength="220" required placeholder="vk.com/club123456" value="${Number(v.group_id)||''}"></div>
+    <button class="btn btn-primary vk-connect-button" type="submit" ${v.oauth_enabled?'':'disabled'}>${icon('check',16)} Подключить через ВКонтакте</button>
+    <p class="footnote">${v.oauth_enabled?'После нажатия откроется официальная страница VK для подтверждения доступа. Секретный ключ будет получен сервером автоматически.':'Администратор платформы ещё не подключил VK OAuth. Для клиентов кнопка заработает после настройки приложения VK и сервера.'}</p>
+    <p class="footnote">Пока поддерживаются числовой ID и ссылки с /club, /public или /event и числом. Короткие адреса сообществ будут поддержаны позже.</p>
+   </form>`}
+  </div>
+  <div class="card vk-pad">
+    <div class="section-title">Автоматизация VK</div>
+    <p class="small-sub">Новые обращения из сообщества можно сохранять в CRM и обрабатывать по базе знаний. Всё выключено для автоответов, пока вы не включите это вручную.</p>
+    ${[['create_leads','Создавать заявки из сообщений','Для одного человека создаётся одна карточка VK.'],['auto_reply','Отвечать на входящие автоматически','Не чаще одного автоответа на пользователя за 45 секунд.'],['use_gemini','Использовать Gemini для ответов','Только если модель подключена на сервере; сообщения могут передаваться Google.']].map(([key,label,desc])=>`<div class="vk-toggle-row"><div><strong>${label}</strong><p>${desc}</p></div><input type="checkbox" class="switch" data-vk-setting="${key}" ${v[key]?'checked':''} ${!conn?'disabled':''} aria-label="${label}"></div>`).join('')}
+    <p class="footnote" style="margin-top:13px">По умолчанию ответы отправляются по проверенной базе знаний. Если информации нет — система предлагает обратиться к сотруднику. Вложения без текста не обрабатываются автоматически.</p>
+  </div>
+  <div class="card vk-pad">
+    <div class="section-title">Написать человеку с его разрешения</div>
+    <p class="small-sub">Один адресат и ручное подтверждение отправки. Для первого сообщения нужно реальное согласие на такие обращения и разрешение VK писать от сообщества.</p>
+    <form id="vk-send-form" class="vk-form">
+      <div class="field"><label>VK ID получателя</label><input class="control" name="user_id" type="number" inputmode="numeric" min="1" max="1999999999" placeholder="Числовой ID" required ${!conn?'disabled':''}></div>
+      <div class="field"><label>Текст сообщения</label><textarea class="control" name="message" maxlength="3500" rows="4" required placeholder="Короткое персональное обращение…" ${!conn?'disabled':''}></textarea></div>
+      <div class="field"><label>Основание согласия для первого сообщения</label><textarea class="control" name="consent_evidence" maxlength="500" rows="2" placeholder="Например: человек 29.11 в форме заявки разрешил сообщения VK от сообщества…" ${!conn?'disabled':''}></textarea><div class="field-help">Для ответов уже написавшим это поле не требуется. Просто указанного ID или списка пользователей недостаточно.</div></div>
+      <label class="vk-confirm"><input type="checkbox" name="confirmed" ${!conn?'disabled':''}> Подтверждаю, что сообщение уместно, получатель согласился и правила VK соблюдены.</label>
+      <button class="btn btn-primary" type="submit" ${!conn?'disabled':''}>${icon('send',16)} Отправить одно сообщение</button>
+    </form>
+    <p class="footnote" style="margin-top:12px">Перед отправкой сервер проверяет метод messages.isMessagesFromGroupAllowed. Нельзя отправлять массовые первые обращения, обходить запреты или писать людям, не разрешившим сообщения.</p>
+  </div>
+ </div>
+ <div class="vk-stack">
+   <div class="card vk-pad">
+     <div class="section-title">Контакты сообщества</div>
+     <p class="small-sub">После поступления сообщений здесь появятся VK ID собеседников.</p>
+     ${contacts.length?contacts.map(c=>`<div class="vk-contact"><span>VK ID ${Number(c.peer_id)}</span><a href="https://vk.com/id${Number(c.peer_id)}" target="_blank" rel="noopener noreferrer">Профиль</a></div>`).join(''):`<div class="vk-empty">Контактов пока нет. Попросите тестового пользователя написать вашему сообществу.</div>`}
+   </div>
+   <div class="card vk-pad">
+     <div class="section-title">Последние сообщения</div>
+     <p class="small-sub">Поступают с включённого Bots Long Poll. Обновляйте экран кнопкой выше.</p>
+     <div class="vk-feed">${history.length?history.map(m=>`<div class="vk-msg ${m.direction==='out'?'out':'in'}"><div class="vk-msg-meta">${m.direction==='out'?'Сообщество →':'←'} VK ID ${Number(m.peer_id)} · ${e(String(m.created_at||''))}</div><div>${e(m.text)}</div></div>`).join(''):`<div class="vk-empty">Сообщений пока нет</div>`}</div>
+   </div>
+ </div>
+ </div>`;
+}
+
+function pageView(){return ({overview,leads:leadsView,agent:agentView,knowledge:kbView,flows:flowsView,analytics:analyticsView,vk:vkView,settings:settingsView}[page]||overview)()}
+function renderAuth(){const register=authTab==='register';$$('app').innerHTML=`<div class="auth-page"><section class="auth-info">${brand()}<div style="position:relative;z-index:1"><div class="eyebrow" style="margin-bottom:20px">BEYOND ROUTINE</div><h1 class="auth-h">Less routine.<br><em>More brilliance.</em></h1><p class="auth-p">Единое пространство, где заявки, знания и рабочие правила объединены в одном месте. Создайте первое рабочее пространство без платы за платформу.</p><div class="auth-points"><div class="auth-point">${icon('check',16)}CRM и управление заявками</div><div class="auth-point">${icon('check',16)}База знаний и умные ответы</div><div class="auth-point">${icon('check',16)}Автоматизация тестовых сценариев</div><div class="auth-point">${icon('check',16)}Данные каждого кабинета отдельно</div></div></div><div class="auth-bottom">VORIX AI — Pure Mono · 2.1</div></section><section class="auth-main"><div class="auth-box"><div class="auth-label">YOUR WORKSPACE STARTS HERE</div><h2 class="auth-title">${register?'Создать пространство':'С возвращением'}</h2><p class="auth-desc">${register?'Зарегистрируйте компанию для работы с CRM и ассистентом.':'Войдите в кабинет вашей компании.'}</p><div class="auth-toggle"><button class="${register?'':'active'}" data-authtab="login">Вход</button><button class="${register?'active':''}" data-authtab="register">Регистрация</button></div><form id="auth-form" class="auth-form">${register?`<div class="field"><label>Название компании</label><input class="control" name="company" placeholder="Название компании" minlength="2" maxlength="100" required></div>`:''}<div class="field"><label>Email</label><input class="control" type="email" autocomplete="email" name="email" placeholder="you@company.ru" required></div><div class="field"><label>Пароль</label><input class="control" type="password" autocomplete="${register?'new-password':'current-password'}" name="password" placeholder="${register?'Минимум 10 символов':'Введите пароль'}" minlength="${register?'10':'1'}" required></div><button class="btn btn-primary" type="submit" style="margin-top:6px;width:100%;padding:13px">${register?'Создать кабинет':'Войти в кабинет'} ${icon('arrow',17)}</button></form><p class="footnote" style="margin-top:20px">Локальная версия для тестов. Не размещайте её в открытом интернете без усиления безопасности.</p></div></section></div>`}
+function displayModal(body,title){modal='open';$$('modal-root').innerHTML=`<div class="modal-bg" id="modal-backdrop"><div class="modal" role="dialog" aria-modal="true" aria-label="${e(title)}"><div class="modal-top"><h2>${e(title)}</h2><button class="icon-btn" data-action="modalClose" aria-label="Закрыть">${icon('close',19)}</button></div><div class="modal-content">${body}</div></div></div>`;setTimeout(()=>$$('modal-root').querySelector('input,textarea')?.focus(),40)}
+function closeModal(){modal='';$$('modal-root').innerHTML=''}
+
+function openGuide(){const steps=[['Настройте компанию','В разделе «Настройки» измените название, имя помощника и приветствие.'],['Подключите VK','В отдельном HTML откройте «ВКонтакте» и укажите опубликованный адрес VORIX AI. На облачном сервере выберите сообщество и подтвердите права через VK.'],['Создайте первую заявку','В CRM нажмите «Добавить клиента»: заполните настоящее имя, контакт, сумму и этап сделки.'],['Заполните базу знаний','Добавьте свои вопросы и точные ответы о ваших услугах. Никаких готовых вымышленных сведений нет.'],['Проверьте ответы','При запуске с Gemini на сервере будет отвечать нейросеть. В простом HTML — только поиск по базе знаний.'],['Управляйте правилами','Включайте ответы и, при необходимости, создание записей CRM из внутреннего чата.'],['Анализируйте и сохраняйте','Показатели строятся по вашим записям. Экспортируйте CSV или сохраните резервную копию JSON.']];const html='<p class="guide-intro">В этом едином HTML работают CRM, локальный помощник, база знаний, автоматизация внутреннего чата, аналитика и настройка перехода к облачному кабинету VK. Реальные VK-сообщения и Gemini работают только на сервере с разрешениями.</p><div class="guide-steps">'+steps.map(([title,description],i)=>'<div class="guide-step"><span class="guide-no">'+(i+1)+'</span><div><strong>'+e(title)+'</strong><p>'+e(description)+'</p></div></div>').join('')+'</div><div class="guide-caution"><strong>Как хранятся данные:</strong> Отдельный HTML хранит их в браузере; серверная версия — в SQLite на вашем компьютере. Локальная версия не защищена для обработки конфиденциальной информации. В HTML работает поиск по базе знаний; при запуске сервера с ключом может работать Gemini. Не храните реальных персональных данных без необходимой защиты.</div>';displayModal(html,'Как пользоваться VORIX AI');const el=$$('modal-root').querySelector('.modal');if(el)el.classList.add('guide-modal')}
+function leadModal(id){const editing=id!==undefined;const l=editing?data.leads.find(l=>String(l.id)===String(id)):null;if(editing&&!l)return toast('Заявка не найдена','error');const f=k=>e(l?.[k]??'');displayModal(`<form id="lead-form" data-id="${editing?e(l.id):''}"><div class="form-grid"><div class="field"><label>Имя клиента *</label><input class="control" name="name" maxlength="100" value="${f('name')}" required placeholder="Имя Фамилия"></div><div class="field"><label>Компания</label><input class="control" name="company" maxlength="100" value="${f('company')}" placeholder="Название бизнеса"></div><div class="field"><label>Контакт</label><input class="control" name="phone" maxlength="100" value="${f('phone')}" placeholder="Телефон или @username"></div><div class="field"><label>Источник</label><select class="control" name="source">${['Вручную','Telegram','VK','Сайт','Рекомендация','Внутренний чат','Другое'].concat(l?.source&&!['Вручную','Telegram','VK','Сайт','Рекомендация','Внутренний чат','Другое'].includes(l.source)?[l.source]:[]).map(x=>`<option value="${e(x)}" ${x===(l?.source||'Вручную')?'selected':''}>${e(x)}</option>`).join('')}</select></div><div class="field"><label>Статус</label><select class="control" name="status">${Object.entries(statuses).map(([k,[v]])=>`<option value="${k}" ${k===(l?.status||'new')?'selected':''}>${e(v)}</option>`).join('')}</select></div><div class="field"><label>Сумма сделки, ₽</label><input class="control" type="number" min="0" max="100000000" step="0.01" name="value" value="${f('value')||0}" required></div><div class="field wide"><label>Заметки</label><textarea class="control" name="note" maxlength="1000" placeholder="Что нужно клиенту?">${e(l?.note||'')}</textarea></div></div><div class="modal-footer"><button type="button" class="btn btn-ghost" data-action="modalClose">Отмена</button><button class="btn btn-primary" type="submit">${icon('check',16)}${editing?'Сохранить':'Создать заявку'}</button></div></form>`,editing?'Редактировать заявку':'Новая заявка')}
+function kbModal(id){const editing=id!==undefined;const row=editing?data.knowledge.find(x=>String(x.id)===String(id)):null;if(editing&&!row)return toast('Запись не найдена','error');displayModal(`<form id="kb-form" data-id="${editing?e(row.id):''}"><div class="form-grid"><div class="field wide"><label>Вопрос</label><input class="control" name="question" value="${e(row?.question||'')}" maxlength="300" required placeholder="Что спрашивают ваши клиенты?"></div><div class="field wide"><label>Проверенный ответ</label><textarea class="control" name="answer" rows="5" maxlength="2500" required placeholder="Ответ ассистента...">${e(row?.answer||'')}</textarea><div class="field-help">Не указывайте неподтверждённые цены, сроки и наличие услуг.</div></div></div><div class="modal-footer"><button type="button" class="btn btn-ghost" data-action="modalClose">Отмена</button><button type="submit" class="btn btn-primary">${icon('check',16)} Сохранить</button></div></form>`,editing?'Редактирование ответа':'Новый вопрос и ответ')}
+function demoReply(msg){const stop=new Set(['сколько','можно','пожалуйста','здравствуйте','привет','хочу','меня','какой','какая','скажите','подскажите','когда','здесь','ваши','услуги','почему','вопрос','только','это','наши','вашей','вашего']);const tokens=s=>new Set((String(s).toLowerCase().match(/[а-яёa-z0-9]{3,}/g)||[]).filter(t=>!stop.has(t)));const words=tokens(msg);let winner=null,best=0;for(const row of data.knowledge){const q=tokens(row.question),a=tokens(row.answer);let n=0;for(const w of words){if(q.has(w))n+=3;else if(a.has(w))n+=1}if(String(row.question).toLowerCase().trim()===msg.toLowerCase().trim())n+=6;if(n>best){best=n;winner=row}}if(winner&&best>=3)return winner.answer+(data.workspace.tone==='formal'?'':'\n\nМогу помочь с другим вопросом?');return 'В базе знаний пока нет проверенного ответа на этот вопрос. Добавьте его в разделе «База знаний» или уточните информацию у сотрудника.'}
+async function chatSend(message){if(chatBusy)return;chatBusy=true;const arr=data.messages;const optimistic={id:'pending-'+Date.now(),dialog:'Внутренний чат',direction:'in',text:message,mode:'visitor',created_at:nowDate()};arr.push(optimistic);render();const feed=$$('chat-feed');if(feed)feed.scrollTop=feed.scrollHeight;try{if(mode==='online'){const r=await api('/chat','POST',{message,company:'Внутренний чат'});await refresh();if(r.ai_error)toast(r.ai_error,'error')}else{const enabled=k=>data.flows.find(x=>x.key===k)?.enabled;const reply=enabled('answer')?demoReply(message):'Сообщение передано менеджеру. Автоответ отключён.';arr.push({id:Date.now()+1,dialog:'Внутренний чат',direction:'out',text:reply,mode:enabled('answer')?'База знаний':'Без автоответа',created_at:nowDate()});if(enabled('lead'))data.leads.unshift({id:Date.now()+2,name:'Обращение из чата',company:'',phone:'',source:'Внутренний чат',status:'new',value:0,note:message,created_at:nowDate()});saveDemo();render()}}catch(err){const i=arr.indexOf(optimistic);if(i>=0)arr.splice(i,1);toast(err.message,'error');render()}finally{chatBusy=false;if(page==='agent'){render();const f=$$('chat-feed');if(f)f.scrollTop=f.scrollHeight}}}
+function exportCsv(){const keys=['id','name','company','phone','source','status','value','note','created_at'];const fields=['ID','Имя','Компания','Контакт','Источник','Статус','Сумма','Комментарий','Дата'];const csvCell=x=>'"'+String(x??'').replace(/"/g,'""').replace(/^[=+\-@\t\r]/,'\u2019$&')+'"';const csv=[fields.map(csvCell).join(';'),...data.leads.map(row=>keys.map(k=>csvCell(row[k])).join(';'))].join('\r\n');const url=URL.createObjectURL(new Blob(['\ufeff',csv],{type:'text/csv;charset=utf-8;'}));const a=document.createElement('a');a.href=url;a.download='vorix-ai-leads.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);toast('CSV-файл подготовлен')}
+function backupJson(){const pack={format:'VORIX_AI_OFFLINE_V13',saved_at:new Date().toISOString(),data:{workspace:data.workspace,leads:data.leads,knowledge:data.knowledge,messages:data.messages,flows:data.flows}};const url=URL.createObjectURL(new Blob([JSON.stringify(pack,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='vorix-backup-'+new Date().toISOString().slice(0,10)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);toast('Резервная копия сохранена')}
+async function restoreJson(file){if(mode!=='demo'||!file)return;try{if(file.size>5_000_000)throw Error('Файл слишком большой (макс. 5 МБ)');const x=JSON.parse(await file.text());if(x.format!=='VORIX_AI_OFFLINE_V13'||!x.data?.workspace||!Array.isArray(x.data.leads)||!Array.isArray(x.data.knowledge)||!Array.isArray(x.data.messages))throw Error('Неподходящий файл резервной копии');if(!confirm('Заменить текущие локальные данные содержимым резервной копии?'))return;data={...base(),...x.data,email:'',ai_connected:false};saveDemo();render();toast('Данные восстановлены')}catch(err){toast(err.message,'error')}finally{$$('restore-file').value=''}}
+async function action(name,id){switch(name){case 'cloudOpen':{try{const url=normalizeCloudUrl(readCloudUrl());window.location.assign(url)}catch(ex){toast(ex.message,'error')}break}
+ case 'cloudClear':{try{localStorage.removeItem(CLOUD_URL_KEY)}catch{}render();toast('Адрес удалён');break}
+ case 'openGuide':openGuide();break;case 'vkReload':await loadVK();break;case 'vkDisconnect':if(confirm('Отключить VK до следующего подключения?')){try{await api('/vk/disconnect','POST',{});toast('VK отключён');await loadVK()}catch(ex){toast(ex.message,'error')}}break;case 'menuToggle':setMobileMenu(!mob);break;case 'menuClose':setMobileMenu(false);break;case 'goAgent':page='agent';render();break;case 'goSettings':page='settings';render();break;case 'leadNew':leadModal();break;case 'leadEdit':leadModal(id);break;case 'kbNew':kbModal();break;case 'kbEdit':kbModal(id);break;case 'modalClose':closeModal();break;case 'exportCsv':exportCsv();break;case 'backupJson':backupJson();break;case 'restoreJson':if(mode==='demo')$$('restore-file').click();break;case 'leadDelete':{const l=data.leads.find(x=>String(x.id)===String(id));if(!l)return;if(!confirm(`Удалить заявку «${l.name}»?`))return;const success=await save('DELETE','/leads/'+id,undefined,()=>{data.leads=data.leads.filter(x=>String(x.id)!==String(id))});if(success)toast('Заявка удалена');break}case 'kbDelete':{const item=data.knowledge.find(x=>String(x.id)===String(id));if(!item)return;if(!confirm(`Удалить вопрос «${item.question}»?`))return;const success=await save('DELETE','/knowledge/'+id,undefined,()=>{data.knowledge=data.knowledge.filter(x=>String(x.id)!==String(id))});if(success)toast('Запись удалена');break}case 'resetDemo':if(!confirm('Удалить ВСЕ локальные заявки, знания и сообщения? Это действие нельзя отменить. Сначала сохраните резервную копию.'))return;data=base();saveDemo();render();toast('Локальные данные очищены');break;case 'logout':if(mode==='online')try{await api('/logout','POST',{});}catch(err){toast(err.message,'error');return}mode='auth';me=null;data=null;page='overview';render();break}}
+async function submitForm(form){const submit=form.querySelector('[type=submit]');if(submit?.disabled)return;if(submit)submit.disabled=true;const value=Object.fromEntries(new FormData(form).entries());try{switch(form.id){case 'cloud-url-form':{const url=normalizeCloudUrl(value.url);try{localStorage.setItem(CLOUD_URL_KEY,url)}catch{}window.location.assign(url);break}
+ case 'vk-oauth-form':{if(mode!=='online')throw Error('Сервис должен быть открыт через сервер VORIX');vkBusy=true;try{const res=await api('/vk/oauth/start','POST',{group:String(value.group||'').trim()});if(!res.authorize_url || !res.authorize_url.startsWith('https://oauth.vk.com/authorize?'))throw Error('Неверная ссылка авторизации');window.location.assign(res.authorize_url);}finally{vkBusy=false}break}case 'vk-send-form':{if(!form.querySelector('[name=confirmed]').checked)throw Error('Подтвердите отправку');const payload={user_id:Number(value.user_id),message:String(value.message||''),consent_evidence:String(value.consent_evidence||''),confirmed:true};if(!confirm('Отправить одно сообщение указанному пользователю от имени сообщества VK?'))break;vkBusy=true;try{const result=await api('/vk/send','POST',payload);toast(result.first?'Разрешённое первое сообщение отправлено':'Сообщение отправлено');await loadVK()}finally{vkBusy=false}break}case 'auth-form':{if(authTab==='register'){await api('/register','POST',value)}else await api('/login','POST',value);mode='online';await refresh();toast(authTab==='register'?'Пространство создано':'Вы вошли в аккаунт');break}case 'lead-form':{const id=form.dataset.id;const payload={...value,value:Number(value.value)};const success=await save(id?'PATCH':'POST',id?'/leads/'+id:'/leads',payload,()=>{if(id){const row=data.leads.find(x=>String(x.id)===id);Object.assign(row,payload)}else data.leads.unshift({...payload,id:Date.now(),created_at:nowDate()})});if(success){closeModal();toast(id?'Заявка обновлена':'Заявка добавлена')}break}case 'kb-form':{const id=form.dataset.id;const success=await save(id?'PATCH':'POST',id?'/knowledge/'+id:'/knowledge',value,()=>{if(id){const row=data.knowledge.find(x=>String(x.id)===id);Object.assign(row,value)}else data.knowledge.unshift({...value,id:Date.now(),created_at:nowDate()})});if(success){closeModal();toast(id?'Ответ обновлён':'Ответ добавлен')}break}case 'settings-form':{const success=await save('PATCH','/settings',value,()=>{Object.assign(data.workspace,value)});if(success)toast('Настройки сохранены');break}case 'chat-form':{await chatSend(String(value['chat-input']||'').trim());break}}}catch(err){toast(err.message,'error')}finally{if(submit&&submit.isConnected)submit.disabled=false}}
+document.addEventListener('click',evt=>{if(evt.target.id==='modal-backdrop'){closeModal();return}const el=evt.target.closest('[data-action],[data-page],[data-filter],[data-authtab],[data-nav-group]');if(!el)return;if(el.dataset.navGroup){const key=el.dataset.navGroup;navFold[key]=!navFold[key];el.setAttribute('aria-expanded',String(!navFold[key]));el.closest('.nav-section')?.classList.toggle('collapsed',navFold[key]);return}if(el.dataset.page){page=el.dataset.page;mob=false;document.body.style.overflow='';render();if(page==='vk')loadVK();window.scrollTo(0,0);return}if(el.dataset.filter){leadFilter=el.dataset.filter;render();return}if(el.dataset.authtab){authTab=el.dataset.authtab;render();return}if(el.dataset.action)action(el.dataset.action,el.dataset.id)});
+document.addEventListener('submit',evt=>{const f=evt.target;if(['auth-form','lead-form','kb-form','settings-form','chat-form','vk-oauth-form','vk-send-form','cloud-url-form'].includes(f.id)){evt.preventDefault();submitForm(f)}});
+document.addEventListener('change',async evt=>{const el=evt.target;if(!el.dataset.flow)return;const key=el.dataset.flow,enabled=el.checked;const success=await save('PATCH','/flows/'+key,{enabled},()=>{const flow=data.flows.find(x=>x.key===key);if(flow)flow.enabled=enabled});if(success)toast('Правило обновлено')});
+document.addEventListener('change',async evt=>{const el=evt.target;if(!el.dataset.vkSetting)return;const key=el.dataset.vkSetting;try{await api('/vk/settings','PATCH',{[key]:el.checked});toast('Настройка VK сохранена');await loadVK()}catch(ex){toast(ex.message,'error');el.checked=!el.checked}});
+document.addEventListener('input',evt=>{const el=evt.target;if(el.id!=='leads-search'&&el.id!=='kb-search')return;const id=el.id,caret=el.selectionStart; if(id==='leads-search')leadSearch=el.value;else kbSearch=el.value;render();const input=$$(id);if(input){input.focus();input.setSelectionRange(caret,caret)}});
+document.addEventListener('change',evt=>{if(evt.target.id==='restore-file')restoreJson(evt.target.files?.[0])});
+document.addEventListener('keydown',evt=>{if(evt.key==='Escape'&&modal)closeModal()});
+async function init(){try{const r=await api('/me');if(r.authenticated){mode='online';await refresh();return}mode='auth';render()}catch(err){mode='demo';data=loadDemo();render();toast('Открыт локальный кабинет без примеров')}}
+init();
+// Handle return from VK OAuth only after the main application initializes.
+try {const url=new URL(location.href);const status=url.searchParams.get('vk_status');
+  if(status==='connected'||status==='error'){
+    url.searchParams.delete('vk_status');history.replaceState({},'',url.pathname+url.search+url.hash);
+    setTimeout(async()=>{if(mode==='online'){
+      page='vk';try{await loadVK()}catch(ex){}render();
+      toast(status==='connected'?'Сообщество подключено! Теперь можно включить автоответы.':'Подключение не завершено: проверьте сообщение об ошибке в разделе VK.',status==='error'?'error':undefined);
+    }},1000);
+  }
+} catch(ex){}
+})();
+
+
+</script>
+</body>
+</html>
