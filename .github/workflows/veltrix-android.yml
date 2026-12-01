@@ -27,8 +27,12 @@ jobs:
               p=root/name; p.parent.mkdir(parents=True,exist_ok=True); p.write_text(content,encoding="utf-8")
           subprocess.run(["python3",str(root/"prepare_assets.py"),"VORIX_AI_2_1_Pure_Mono.html",str(root/"app/src/main/assets/index.html")],check=True)
           PYTHON
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
       - name: Install Android SDK 35
-        run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+        run: |
+          sdkmanager --version
+          sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
       - name: Build test APK
         run: gradle -p android-generated --no-daemon :app:assembleDebug
       - name: Prepare APK
