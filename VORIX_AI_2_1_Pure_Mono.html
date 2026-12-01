@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#fafaf9"><meta name="description" content="VELTRIX — a focused workspace for leads, knowledge and AI-assisted workflows. CRM, база знаний и AI-помощник."><meta name="color-scheme" content="light"><meta property="og:type" content="website"><meta property="og:title" content="VELTRIX — Business workspace"><meta property="og:description" content="Manage leads, organize knowledge and test AI-assisted workflows in one workspace.">
+<meta name="theme-color" content="#080A08"><meta name="description" content="VELTRIX — a focused workspace for leads, knowledge and AI-assisted workflows. CRM, база знаний и AI-помощник."><meta name="color-scheme" content="light"><meta property="og:type" content="website"><meta property="og:title" content="VELTRIX — Business workspace"><meta property="og:description" content="Manage leads, organize knowledge and test AI-assisted workflows in one workspace.">
 <title>VELTRIX — Business workspace</title><link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2064%2058%22%3E%3Cpath%20fill%3D%22%23111%22%20d%3D%22M2%206H18L32%2031L46%206H62L38%2052H26Z%22%2F%3E%3Cpath%20fill%3D%22%23a8f500%22%20d%3D%22M46%206H62L50%2029H33.12Z%22%2F%3E%3C%2Fsvg%3E">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Unbounded:wght@400;500;600;700&amp;family=Exo+2:wght@400;500;600;700;800;900&amp;display=swap">
 <style>
@@ -505,6 +505,8 @@ html{scroll-padding-top:90px}body{overflow-x:hidden}.global-site{font-family:var
 @media(prefers-reduced-motion:reduce){.gx-enter,.gx-btn,.gx-feature{animation:none!important;transition:none!important;transform:none!important}}
 
 </style>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/pwa/icon-192.png">
 </head>
 <body><div id="app"><div class="loading" role="status"><div class="spinner" aria-hidden="true"></div><div>VELTRIX · Loading…</div></div></div><div id="modal-root"></div><div id="toast-root" class="toast-holder" aria-live="polite"></div><input id="restore-file" type="file" accept="application/json,.json" hidden>
 <script>
@@ -718,6 +720,13 @@ try {const url=new URL(location.href);const status=url.searchParams.get('vk_stat
 })();
 
 
+</script>
+<script>
+if (window.isSecureContext && 'serviceWorker' in navigator && location.protocol !== 'file:') {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js', {scope:'/'}).catch(error => console.warn('VELTRIX PWA:', error));
+  });
+}
 </script>
 </body>
 </html>
