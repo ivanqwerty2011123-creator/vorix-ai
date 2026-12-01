@@ -57,6 +57,8 @@ def schema():
             sql(c,'CREATE TABLE IF NOT EXISTS veltrix_users (id TEXT PRIMARY KEY, email TEXT UNIQUE NOT NULL, password_hash TEXT NOT NULL, created_at TEXT NOT NULL)')
             sql(c,'CREATE TABLE IF NOT EXISTS veltrix_workspaces (account_id TEXT PRIMARY KEY, data TEXT NOT NULL)')
             sql(c,'CREATE TABLE IF NOT EXISTS veltrix_limits (bucket TEXT PRIMARY KEY, n INTEGER NOT NULL)')
+            sql(c,'CREATE TABLE IF NOT EXISTS veltrix_vk_links (account_id TEXT PRIMARY KEY, vk_uid TEXT NOT NULL, group_id TEXT NOT NULL)')
+            sql(c,'CREATE TABLE IF NOT EXISTS veltrix_vk_flows (flow_hash TEXT PRIMARY KEY, account_id TEXT NOT NULL, verifier TEXT NOT NULL, group_id TEXT NOT NULL, expires BIGINT NOT NULL, status TEXT NOT NULL, vk_uid TEXT NOT NULL)')
             if not DATABASE_URL:sql(c,'CREATE TABLE IF NOT EXISTS state (id INTEGER PRIMARY KEY, data TEXT NOT NULL)')
         schema_ready=True
 
@@ -122,7 +124,7 @@ def budget(kind,key,period,maximum):
 def guard():
     if not request.path.startswith('/api/'): return
     if request.method not in ('GET','HEAD') and request.headers.get('X-Vorix-Request')!='1':return err('Недопустимый запрос',403)
-    if request.path not in ('/api/me','/api/login','/api/register','/api/health') and not auth():return err('Войдите в кабинет',401)
+    if request.path not in ('/api/me','/api/login','/api/register','/api/health','/api/vk/callback') and not auth():return err('Войдите в кабинет',401)
 @app.errorhandler(500)
 def internal_error(exc):return err('Временная ошибка сервера. Попробуйте позже.',503)
 @app.after_request
@@ -289,69 +291,126 @@ def chat():
         store(s)
     return jsonify(ok=True,reply=reply,ai_error=ai_error)
 
-# VK ID identifies the signed-in account. It does not grant community permissions.
+# VK ID identifies an account; community message permissions are independent.
 def vk_config():
     return os.getenv('VK_CLIENT_ID','').strip(),os.getenv('VK_REDIRECT_URI','').strip()
 def vk_enabled():
     client,uri=vk_config()
-    return bool(ready() and re.fullmatch(r'[0-9]{1,15}',client) and uri=='https://vorix-ai.onrender.com/api/vk/callback')
+    return bool(ready() and (DATABASE_URL or LOCAL_TEST) and re.fullmatch(r'[0-9]{1,15}',client) and uri=='https://vorix-ai.onrender.com/api/vk/callback')
+def vk_hash(state):return hashlib.sha256(state.encode()).hexdigest()
+def vk_pending_state():
+    state=session.get('vk_flow','')
+    return state if isinstance(state,str) and re.fullmatch(r'[wn]_[A-Za-z0-9_-]{43}',state) else ''
 @app.get('/api/vk/status')
 def vk_status():
-    identity=session.get('vk_identity') or {}
+    schema();aid=account_id();state=vk_pending_state();pending=None
+    with tx() as c:
+        identity=sql(c,'SELECT vk_uid, group_id FROM veltrix_vk_links WHERE account_id=?',(aid,)).fetchone()
+        if state:
+            pending=sql(c,'SELECT status, vk_uid, group_id, expires FROM veltrix_vk_flows WHERE flow_hash=? AND account_id=?',(vk_hash(state),aid)).fetchone()
+    status=pending[0] if pending and pending[3]>=int(time.time()) else ('expired' if state else None)
+    candidate=pending[1] if status=='verified' else None
+    feedback=session.pop('vk_feedback',None)
+    if status in ('failed','expired'):
+        feedback=feedback or 'Привязка не завершена. Начните заново.'
     return jsonify(connected=False,configured=vk_enabled(),oauth_enabled=vk_enabled(),
-        identity_linked=bool(identity.get('user_id')),vk_user_id=identity.get('user_id'),
-        group_id=identity.get('requested_group'),messages=[],contacts=[],
-        oauth_feedback=session.pop('vk_feedback',None))
+        identity_linked=bool(identity),vk_user_id=identity[0] if identity else None,
+        group_id=identity[1] if identity else (pending[2] if pending else None),messages=[],contacts=[],
+        pending_status=status,pending_vk_user_id=candidate,oauth_feedback=feedback)
 @app.post('/api/vk/oauth/start')
 def vk_start():
     if not vk_enabled():return err('Проверьте VK_CLIENT_ID, VK_REDIRECT_URI и SESSION_SECRET в Render',503)
-    raw=str(body().get('group','')).strip()
+    b=body();raw=str(b.get('group','')).strip();native=b.get('native') is True
     match=re.fullmatch(r'(?:https?://)?(?:www\.)?vk\.(?:ru|com)/(?:club|public|event)([0-9]{1,12})/?',raw)
     group=match.group(1) if match else raw
     if not re.fullmatch(r'[1-9][0-9]{0,11}',group):return err('Введите числовой ID сообщества или ссылку с club/public/event')
-    with lock:
-        if not budget('vk_start',account_id(),60,10):return err('Слишком много попыток. Повторите позже.',429)
-    verifier=secrets.token_urlsafe(64)
-    state=secrets.token_urlsafe(32)
+    aid=account_id()
+    if not budget('vk_start',aid,60,10):return err('Слишком много попыток. Повторите позже.',429)
+    verifier=secrets.token_urlsafe(64);state=('n_' if native else 'w_')+secrets.token_urlsafe(32)
     challenge=base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip('=')
-    session['vk_pending']={'state':state,'verifier':verifier,'group':group,'issued':int(time.time())}
+    nowt=int(time.time());schema()
+    with lock,tx() as c:
+        sql(c,'DELETE FROM veltrix_vk_flows WHERE expires<?',(nowt,))
+        sql(c,'DELETE FROM veltrix_vk_flows WHERE account_id=?',(aid,))
+        sql(c,'INSERT INTO veltrix_vk_flows(flow_hash,account_id,verifier,group_id,expires,status,vk_uid) VALUES (?,?,?,?,?,?,?)',(vk_hash(state),aid,verifier,group,nowt+600,'waiting',''))
+    session['vk_flow']=state;session.pop('vk_pending',None);session.pop('vk_feedback',None)
     client,uri=vk_config()
     params={'client_id':client,'redirect_uri':uri,'response_type':'code','code_challenge':challenge,'code_challenge_method':'s256','state':state,'scope':'vkid.personal_info'}
     return jsonify(authorize_url='https://id.vk.ru/authorize?'+urlencode(params))
-def vk_return(message):
-    session['vk_feedback']=message
-    return redirect('/?vk=1',303)
+def vk_result_page(success):
+    title='VK ID подтверждён' if success else 'Привязка не завершена'
+    message='Вернитесь в приложение VELTRIX и подтвердите показанный VK ID. Пароль повторно вводить не нужно.' if success else 'Вернитесь в VELTRIX и начните привязку заново.'
+    html='<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>VELTRIX</title><style>body{background:#080a08;color:white;display:grid;place-items:center;min-height:90vh;font:16px system-ui;margin:0;text-align:center}main{max-width:28rem;padding:24px}b{color:#a8f500;font-size:30px}p{line-height:1.6;color:#c6ccc3}</style><main><b>VELTRIX</b><h1>'+title+'</h1><p>'+message+'</p></main></html>'
+    return app.response_class(html,mimetype='text/html',headers={'Cache-Control':'no-store','Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'"})
+def vk_return(message,native=False,success=False):
+    if native:return vk_result_page(success)
+    session['vk_feedback']=message;return redirect('/?vk=1',303)
+def vk_fail(flow,native,message):
+    with tx() as c:sql(c,"UPDATE veltrix_vk_flows SET status='failed',verifier='' WHERE flow_hash=? AND status='processing'",(flow,))
+    return vk_return(message,native)
+def vk_write_link(c,aid,uid,group):
+    sql(c,'INSERT INTO veltrix_vk_links(account_id,vk_uid,group_id) VALUES (?,?,?) ON CONFLICT(account_id) DO UPDATE SET vk_uid=excluded.vk_uid,group_id=excluded.group_id',(aid,uid,group))
 @app.get('/api/vk/callback')
 def vk_callback():
-    pending=session.pop('vk_pending',None)
-    state=request.args.get('state','')
-    if not isinstance(pending,dict) or not state or not hmac.compare_digest(str(pending.get('state','')).encode(),state.encode()) or time.time()-pending.get('issued',0)>600:
-        return vk_return('Срок запроса истёк или state не совпал. Начните привязку заново.')
-    if request.args.get('error'):return vk_return('ВКонтакте отменил или отклонил авторизацию.')
-    code=request.args.get('code',''); device=request.args.get('device_id','')
-    if not vk_enabled() or not code or not device or len(code)>4096 or len(device)>1024:
-        return vk_return('VK ID не вернул необходимые параметры.')
+    state=request.args.get('state','');native=state.startswith('n_')
+    if not vk_enabled() or not re.fullmatch(r'[wn]_[A-Za-z0-9_-]{43}',state):return vk_result_page(False)
+    # Web flow must match the initiating authenticated session. Android callback arrives in external browser.
+    if not native and (not auth() or not hmac.compare_digest(vk_pending_state(),state)):return vk_result_page(False)
+    flow=vk_hash(state);schema();nowt=int(time.time())
+    with lock,tx() as c:
+        query="UPDATE veltrix_vk_flows SET status='processing' WHERE flow_hash=? AND status='waiting' AND expires>=?"
+        args=(flow,nowt)
+        if not native:query+=' AND account_id=?';args+=(account_id(),)
+        pending=sql(c,query+' RETURNING account_id,verifier,group_id',args).fetchone()
+    if not pending:return vk_return('Срок запроса истёк или он уже использован.',native)
+    aid,verifier,group=pending
+    if request.args.get('error'):return vk_fail(flow,native,'ВКонтакте отменил или отклонил авторизацию.')
+    code=request.args.get('code','');device=request.args.get('device_id','')
+    if not code or not device or len(code)>4096 or len(device)>1024:return vk_fail(flow,native,'VK ID не вернул необходимые параметры.')
     client,uri=vk_config()
     try:
-        token=requests.post('https://id.vk.ru/oauth2/auth',params={'grant_type':'authorization_code',
-            'client_id':client,'redirect_uri':uri,'code_verifier':pending['verifier'],
-            'device_id':device,'state':state},data={'code':code},timeout=15,allow_redirects=False)
-        token.raise_for_status(); result=token.json(); access=result.get('access_token')
-        if not isinstance(access,str) or not access or result.get('error'):raise ValueError('token')
-        if result.get('state')!=state:raise ValueError('state')
+        token=requests.post('https://id.vk.ru/oauth2/auth',params={'grant_type':'authorization_code','client_id':client,'redirect_uri':uri,'code_verifier':verifier,'device_id':device,'state':state},data={'code':code},timeout=15,allow_redirects=False)
+        token.raise_for_status();result=token.json();access=result.get('access_token')
+        if not isinstance(access,str) or not access or result.get('error') or result.get('state')!=state:raise ValueError('token')
         profile=requests.post('https://id.vk.ru/oauth2/user_info',params={'client_id':client},data={'access_token':access},timeout=15,allow_redirects=False)
-        profile.raise_for_status(); user=profile.json().get('user',{}); uid=str(user.get('user_id',''))
+        profile.raise_for_status();user=profile.json().get('user',{});uid=str(user.get('user_id',''))
         if not re.fullmatch(r'[1-9][0-9]{0,19}',uid):raise ValueError('profile')
         if result.get('user_id') is not None and str(result['user_id'])!=uid:raise ValueError('identity')
     except (requests.RequestException,ValueError,TypeError,AttributeError,KeyError):
         app.logger.warning('VK ID code exchange or profile request failed')
-        return vk_return('Не удалось подтвердить VK ID. Проверьте настройки приложения и повторите.')
-    # Never store access or refresh tokens in the browser's signed session cookie.
-    session['vk_identity']={'user_id':uid,'requested_group':pending['group']}
-    return vk_return('VK ID подтверждён. Права на сообщения сообщества пока не предоставлены.')
+        return vk_fail(flow,native,'Не удалось подтвердить VK ID. Проверьте настройки приложения и повторите.')
+    # No provider access token is retained. Android requires confirmation in the original app session.
+    with lock,tx() as c:
+        row=sql(c,"UPDATE veltrix_vk_flows SET status=?,vk_uid=?,verifier='' WHERE flow_hash=? AND status='processing' AND expires>=? RETURNING account_id",('verified' if native else 'done',uid,flow,int(time.time()))).fetchone()
+        if row and not native:
+            vk_write_link(c,aid,uid,group)
+            sql(c,'DELETE FROM veltrix_vk_flows WHERE flow_hash=?',(flow,))
+    if not row:return vk_return('Привязка отменена или истекла.',native)
+    if not native:session.pop('vk_flow',None)
+    return vk_return('VK ID подтверждён. Права на сообщения сообщества пока не предоставлены.',native,True)
+@app.post('/api/vk/oauth/confirm')
+def vk_confirm():
+    state=vk_pending_state();uid=str(body().get('vk_user_id',''))
+    if not state.startswith('n_') or not re.fullmatch(r'[1-9][0-9]{0,19}',uid):return err('Нет подтверждённой привязки',409)
+    aid=account_id();schema()
+    with lock,tx() as c:
+        row=sql(c,"DELETE FROM veltrix_vk_flows WHERE flow_hash=? AND account_id=? AND status='verified' AND vk_uid=? AND expires>=? RETURNING group_id",(vk_hash(state),aid,uid,int(time.time()))).fetchone()
+        if not row:return err('Привязка устарела. Начните заново.',409)
+        vk_write_link(c,aid,uid,row[0])
+    session.pop('vk_flow',None);return jsonify(ok=True)
+@app.post('/api/vk/oauth/cancel')
+def vk_cancel():
+    schema();state=vk_pending_state()
+    if state:
+        with lock,tx() as c:sql(c,'DELETE FROM veltrix_vk_flows WHERE flow_hash=? AND account_id=?',(vk_hash(state),account_id()))
+    session.pop('vk_flow',None);session.pop('vk_feedback',None);return jsonify(ok=True)
 @app.post('/api/vk/disconnect')
 def vk_disconnect():
-    session.pop('vk_pending',None); session.pop('vk_identity',None); session.pop('vk_feedback',None)
+    schema();aid=account_id()
+    with lock,tx() as c:
+        sql(c,'DELETE FROM veltrix_vk_links WHERE account_id=?',(aid,))
+        sql(c,'DELETE FROM veltrix_vk_flows WHERE account_id=?',(aid,))
+    for key in ('vk_pending','vk_identity','vk_feedback','vk_flow'):session.pop(key,None)
     return jsonify(ok=True)
 @app.route('/api/vk/<path:action>',methods=['POST','PATCH','GET'])
 def vk_unavailable(action):return err('Для сообщений необходим отдельный доступ сообщества VK',503)
