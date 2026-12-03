@@ -49,6 +49,7 @@ def admin_readiness():
     return jsonify(database_ok=database_ok,postgres_configured=bool(DATABASE_URL),
         identity_configured=email_enabled(),registration_open=registration_open(),
         mail_sender_mode=mail_sender_mode(),mail_domain_verified=None,
+        yandex_login_configured=yandex_enabled(),yandex_registration_open=yandex_registration_open(),
         gemini_key_configured=bool(os.getenv('GEMINI_API_KEY')),
         vk_identity_configured=vk_enabled(),vk_community_messaging=False)
 
@@ -86,6 +87,8 @@ def schema():
             sql(c,'CREATE INDEX IF NOT EXISTS veltrix_sessions_account ON veltrix_sessions(account_id)')
             sql(c,'CREATE TABLE IF NOT EXISTS veltrix_verified_emails (account_id TEXT PRIMARY KEY, email TEXT NOT NULL, verified_at TEXT NOT NULL)')
             sql(c,'CREATE TABLE IF NOT EXISTS veltrix_email_codes (purpose TEXT NOT NULL, email TEXT NOT NULL, account_id TEXT NOT NULL, nonce TEXT NOT NULL, digest TEXT NOT NULL, expires BIGINT NOT NULL, attempts INTEGER NOT NULL, PRIMARY KEY(purpose,email))')
+            sql(c,'CREATE TABLE IF NOT EXISTS veltrix_oauth_identities (provider TEXT NOT NULL, subject TEXT NOT NULL, account_id TEXT NOT NULL UNIQUE, PRIMARY KEY(provider,subject))')
+            sql(c,'CREATE TABLE IF NOT EXISTS veltrix_yandex_flows (state_hash TEXT PRIMARY KEY, expires BIGINT NOT NULL)')
             if not DATABASE_URL:sql(c,'CREATE TABLE IF NOT EXISTS state (id INTEGER PRIMARY KEY, data TEXT NOT NULL)')
         schema_ready=True
 
@@ -163,7 +166,7 @@ def budget(kind,key,period,maximum):
 def guard():
     if not request.path.startswith('/api/'): return
     if request.method not in ('GET','HEAD') and request.headers.get('X-Vorix-Request')!='1':return err('Недопустимый запрос',403)
-    if request.path not in ('/api/me','/api/login','/api/register','/api/health','/api/vk/callback','/api/identity/send','/api/identity/reset','/api/logout') and not auth():return err('Войдите в кабинет',401)
+    if request.path not in ('/api/me','/api/login','/api/register','/api/health','/api/vk/callback','/api/identity/send','/api/identity/reset','/api/logout','/api/yandex/start','/api/yandex/callback') and not auth():return err('Войдите в кабинет',401)
 @app.errorhandler(500)
 def internal_error(exc):return err('Временная ошибка сервера. Попробуйте позже.',503)
 @app.after_request
@@ -196,7 +199,7 @@ def pwa_worker():
 @app.get('/api/health')
 def health():return jsonify(ok=True)
 @app.get('/api/me')
-def me():return jsonify(authenticated=auth(),registration_open=registration_open(),identity_mail=email_enabled())
+def me():return jsonify(authenticated=auth(),registration_open=registration_open(),identity_mail=email_enabled(),yandex_login=yandex_enabled())
 
 def valid_email(email):return isinstance(email,str) and len(email)<=254 and bool(re.fullmatch(r'[^\s@]+@[^\s@]+\.[^\s@]+',email))
 def valid_password(password):return isinstance(password,str) and 12<=len(password)<=128
@@ -265,6 +268,88 @@ def identity_send():
         app.logger.warning('VELTRIX identity email delivery failed: status=%s sender=%s',status,mail_sender_mode())
         # Same response as a nonexistent account, avoiding a provider-failure enumeration channel.
     return jsonify(ok=True)
+
+def yandex_config():
+    return tuple(os.getenv(k,'').strip() for k in ('YANDEX_CLIENT_ID','YANDEX_CLIENT_SECRET','YANDEX_REDIRECT_URI'))
+
+def yandex_enabled():
+    client,secret,uri=yandex_config()
+    return bool(ready() and (DATABASE_URL or LOCAL_TEST) and client and secret and uri=='https://vorix-ai.onrender.com/api/yandex/callback')
+
+def yandex_registration_open():
+    return yandex_enabled() and os.getenv('YANDEX_PUBLIC_REGISTRATION')=='1'
+
+def yandex_failure():
+    return redirect('/?yandex_status=error',303)
+
+@app.post('/api/yandex/start')
+def yandex_start():
+    if not yandex_enabled():return err('Яндекс ID пока недоступен',503)
+    if auth():return err('Сначала выйдите из кабинета',409)
+    if body().get('beta_consent') is not True:return err('Подтвердите условия тестирования')
+    if not budget('yandex_start','global',60,60) or not budget('yandex_start','global',3600,300):return err('Повторите позже',429)
+    state=secrets.token_urlsafe(32);verifier=secrets.token_urlsafe(48);expires=int(time.time())+600
+    with tx() as c:
+        sql(c,'DELETE FROM veltrix_yandex_flows WHERE expires<=?',(int(time.time()),))
+        old=session.get('yandex_state','')
+        if isinstance(old,str):sql(c,'DELETE FROM veltrix_yandex_flows WHERE state_hash=?',(sid_hash(old),))
+        sql(c,'INSERT INTO veltrix_yandex_flows(state_hash,expires) VALUES (?,?)',(sid_hash(state),expires))
+    session['yandex_state']=state;session['yandex_verifier']=verifier
+    challenge=base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip('=')
+    client,_,uri=yandex_config()
+    return jsonify(url='https://oauth.yandex.ru/authorize?'+urlencode(dict(response_type='code',client_id=client,redirect_uri=uri,state=state,code_challenge=challenge,code_challenge_method='S256')))
+
+def yandex_profile(code,verifier):
+    client,secret,_=yandex_config()
+    response=requests.post('https://oauth.yandex.ru/token',data=dict(grant_type='authorization_code',code=code,code_verifier=verifier,client_id=client,client_secret=secret),timeout=10,allow_redirects=False)
+    response.raise_for_status()
+    if response.status_code!=200:raise ValueError('token response')
+    token=response.json().get('access_token')
+    if not isinstance(token,str) or not token or len(token)>4096:raise ValueError('token missing')
+    response=requests.get('https://login.yandex.ru/info',params={'format':'json'},headers={'Authorization':'OAuth '+token},timeout=10,allow_redirects=False)
+    response.raise_for_status()
+    if response.status_code!=200:raise ValueError('profile response')
+    profile=response.json()
+    if profile.get('client_id')!=client:raise ValueError('client mismatch')
+    subject=profile.get('id');email=profile.get('default_email')
+    if not isinstance(subject,str) or not re.fullmatch(r'[0-9]{1,32}',subject):raise ValueError('invalid subject')
+    if not isinstance(email,str) or not valid_email(email.strip().lower()):raise ValueError('invalid email')
+    return client+':'+subject,email.strip().lower()
+
+@app.get('/api/yandex/callback')
+def yandex_callback():
+    if not yandex_enabled() or auth():return yandex_failure()
+    expected=session.pop('yandex_state','');verifier=session.pop('yandex_verifier','')
+    state=request.args.get('state','');code=request.args.get('code','')
+    if not isinstance(expected,str) or not expected or not isinstance(verifier,str) or not verifier or len(state)>128 or not hmac.compare_digest(expected.encode(),state.encode()):return yandex_failure()
+    schema()
+    with tx() as c:
+        consumed=sql(c,'DELETE FROM veltrix_yandex_flows WHERE state_hash=? AND expires>? RETURNING state_hash',(sid_hash(state),int(time.time()))).fetchone()
+    if not consumed or request.args.get('error') or not code or len(code)>2048:return yandex_failure()
+    try:
+        subject,email=yandex_profile(code,verifier)
+    except (requests.RequestException,ValueError,TypeError,AttributeError):
+        app.logger.warning('VELTRIX Yandex identity exchange failed')
+        return yandex_failure()
+    # Do not link identities by email, including the owner or legacy accounts.
+    with lock,tx() as c:
+        row=sql(c,'SELECT u.id,u.email FROM veltrix_oauth_identities i JOIN veltrix_users u ON u.id=i.account_id WHERE i.provider=? AND i.subject=?'+(' FOR UPDATE' if DATABASE_URL else ''),('yandex',subject)).fetchone()
+        if row:
+            uid,stored_email=row
+            if uid=='owner' or stored_email==owner():return yandex_failure()
+        else:
+            allowed={item.strip().lower() for item in os.getenv('YANDEX_TEST_EMAILS','').split(',') if item.strip()}
+            if (not yandex_registration_open() and email not in allowed) or email==owner():return yandex_failure()
+            if sql(c,'SELECT id FROM veltrix_users WHERE email=?',(email,)).fetchone():return yandex_failure()
+            uid=uuid.uuid4().hex;stored_email=email
+            inserted=sql(c,'INSERT INTO veltrix_users(id,email,password_hash,created_at) VALUES (?,?,?,?) ON CONFLICT(email) DO NOTHING RETURNING id',(uid,email,generate_password_hash(secrets.token_urlsafe(48),method='scrypt'),now())).fetchone()
+            if not inserted:return yandex_failure()
+            sql(c,'INSERT INTO veltrix_oauth_identities(provider,subject,account_id) VALUES (?,?,?)',('yandex',subject,uid))
+            sql(c,'INSERT INTO veltrix_workspaces(account_id,data) VALUES (?,?)',(uid,json.dumps(initial(),ensure_ascii=False)))
+            # The provider email is not assumed to be a locally verified mailbox.
+        sid=sign_in(c,uid,stored_email)
+    set_session(sid)
+    return redirect('/',303)
 
 @app.post('/api/login')
 def login():
