@@ -709,9 +709,11 @@ function vxConfirm(title,message,acceptLabel){
   dialog.innerHTML=`<form method="dialog"><div class="vx-confirm-mark" aria-hidden="true">V</div><div class="vx-confirm-label">VELTRIX / SECURITY</div><h2 id="vx-confirm-title">${e(title)}</h2><p id="vx-confirm-message">${e(message)}</p><div class="vx-confirm-actions"><button value="cancel" autofocus>${e(tr('Отмена','Cancel'))}</button><button value="accept">${e(acceptLabel)}</button></div></form>`;
   dialog.returnValue='cancel';
   return new Promise(resolve=>{
-    dialog.addEventListener('close',()=>{const accepted=dialog.returnValue==='accept';dialog.innerHTML='';if(previous?.isConnected)previous.focus();resolve(accepted)},{once:true});
-    dialog.addEventListener('cancel',()=>{dialog.returnValue='cancel'},{once:true});
-    dialog.showModal();
+    const cancel=()=>{dialog.returnValue='cancel'};
+    const finish=()=>{const accepted=dialog.returnValue==='accept';dialog.removeEventListener('cancel',cancel);dialog.innerHTML='';if(previous?.isConnected)previous.focus();resolve(accepted)};
+    dialog.addEventListener('close',finish,{once:true});
+    dialog.addEventListener('cancel',cancel);
+    try{dialog.showModal()}catch{dialog.removeEventListener('close',finish);dialog.returnValue='cancel';finish()}
   });
 }
 function gxShow(screen){mode='auth';gxScreen=screen;renderAuth();window.scrollTo({top:0,behavior:'instant'})}
