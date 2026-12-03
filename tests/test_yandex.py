@@ -28,6 +28,7 @@ class YandexTests(unittest.TestCase):
             'YANDEX_CLIENT_SECRET': 'mock-secret',
             'YANDEX_REDIRECT_URI': 'https://vorix-ai.onrender.com/api/yandex/callback',
             'YANDEX_PUBLIC_REGISTRATION': '1',
+            'YANDEX_TEST_EMAILS': '',
         })
         p.start()
         self.addCleanup(p.stop)
@@ -74,6 +75,18 @@ class YandexTests(unittest.TestCase):
     @patch('app.yandex_profile', return_value=('mock-client:1', 'user@example.com'))
     def test_closed_registration(self, profile):
         with patch.dict(os.environ, {'YANDEX_PUBLIC_REGISTRATION': '0'}):
+            self.assertEqual(self.callback(self.start()).location, '/?yandex_status=error')
+            self.assertFalse(self.client.get('/api/me').json['authenticated'])
+
+    @patch('app.yandex_profile', return_value=('mock-client:1', 'user@example.com'))
+    def test_allowlisted_registration_while_closed(self, profile):
+        with patch.dict(os.environ, {'YANDEX_PUBLIC_REGISTRATION': '0', 'YANDEX_TEST_EMAILS': 'user@example.com'}):
+            self.assertEqual(self.callback(self.start()).location, '/')
+            self.assertTrue(self.client.get('/api/me').json['authenticated'])
+
+    @patch('app.yandex_profile', return_value=('mock-client:1', 'other@example.com'))
+    def test_allowlist_rejects_other_accounts(self, profile):
+        with patch.dict(os.environ, {'YANDEX_PUBLIC_REGISTRATION': '0', 'YANDEX_TEST_EMAILS': 'user@example.com'}):
             self.assertEqual(self.callback(self.start()).location, '/?yandex_status=error')
             self.assertFalse(self.client.get('/api/me').json['authenticated'])
 
