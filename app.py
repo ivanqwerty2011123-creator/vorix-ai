@@ -28,11 +28,26 @@ if DATABASE_URL:
 
 def owner(): return os.getenv('OWNER_EMAIL','').strip().lower()
 def ready(): return bool(owner() and len(os.getenv('OWNER_PASSWORD',''))>=12 and len(os.getenv('SESSION_SECRET',''))>=32)
+def mail_provider():
+    return os.getenv('MAIL_PROVIDER','resend').strip().lower()
+
+def brevo_sender():
+    return {'email':os.getenv('BREVO_SENDER_EMAIL','').strip(), 'name':os.getenv('BREVO_SENDER_NAME','VELTRIX').strip() or 'VELTRIX'}
+
 def email_enabled():
-    return bool(ready() and (DATABASE_URL or LOCAL_TEST) and os.getenv('RESEND_API_KEY','').strip() and os.getenv('IDENTITY_FROM','').strip())
+    if not (ready() and (DATABASE_URL or LOCAL_TEST)):return False
+    if mail_provider()=='brevo':
+        return bool(os.getenv('BREVO_API_KEY','').strip() and valid_email(brevo_sender()['email']))
+    if mail_provider()=='resend':
+        return bool(os.getenv('RESEND_API_KEY','').strip() and os.getenv('IDENTITY_FROM','').strip())
+    return False
 def registration_open(): return bool(email_enabled() and os.getenv('PUBLIC_REGISTRATION')=='1')
 
 def mail_sender_mode():
+    if mail_provider()=='brevo':
+        address=brevo_sender()['email']
+        return 'brevo_sender' if valid_email(address) else ('invalid' if address else 'missing')
+    if mail_provider()!='resend':return 'invalid'
     raw=os.getenv('IDENTITY_FROM','').strip()
     if not raw:return 'missing'
     address=raw.rsplit('<',1)[-1].rstrip('>').strip().lower()
@@ -48,7 +63,7 @@ def admin_readiness():
     except Exception:app.logger.warning('VELTRIX database readiness check failed')
     return jsonify(database_ok=database_ok,postgres_configured=bool(DATABASE_URL),
         identity_configured=email_enabled(),registration_open=registration_open(),
-        mail_sender_mode=mail_sender_mode(),mail_domain_verified=None,
+        mail_provider=mail_provider(),mail_sender_mode=mail_sender_mode(),mail_domain_verified=None,
         gemini_key_configured=bool(os.getenv('GEMINI_API_KEY')),
         vk_identity_configured=vk_enabled(),vk_community_messaging=False)
 
@@ -228,9 +243,17 @@ def consume_code(c,purpose,email,uid,code):
     return bool(sql(c,'DELETE FROM veltrix_email_codes WHERE purpose=? AND email=? AND nonce=? RETURNING nonce',(purpose,email,row[0])).fetchone())
 def send_code(email,purpose,code):
     purpose_label={'register':'Confirm your email / Подтверждение почты','reset':'Reset your password / Восстановление пароля','verify':'Verify your account / Подтверждение аккаунта'}[purpose]
-    response=requests.post('https://api.resend.com/emails',headers={'Authorization':'Bearer '+os.environ['RESEND_API_KEY']},json={'from':os.environ['IDENTITY_FROM'],'to':[email],'subject':'VELTRIX — '+purpose_label,'text':f'Your VELTRIX code / Ваш код: {code}\nExpires in 10 minutes / Действует 10 минут.\nDo not share this code / Никому не сообщайте код.\nIf you did not request it, ignore this email.'},timeout=12,allow_redirects=False)
-    response.raise_for_status()
-    if not response.ok or response.status_code not in (200,201,202):raise ValueError('mail delivery rejected')
+    subject='VELTRIX — '+purpose_label
+    message=f'Your VELTRIX code / Ваш код: {code}\nExpires in 10 minutes / Действует 10 минут.\nDo not share this code / Никому не сообщайте код.\nIf you did not request it, ignore this email.'
+    if mail_provider()=='brevo':
+        response=requests.post('https://api.brevo.com/v3/smtp/email',headers={'api-key':os.environ['BREVO_API_KEY'].strip(),'accept':'application/json'},json={'sender':brevo_sender(),'to':[{'email':email}],'subject':subject,'textContent':message},timeout=12,allow_redirects=False)
+        response.raise_for_status()
+        if response.status_code!=201 or not response.json().get('messageId'):raise ValueError('mail delivery rejected')
+    elif mail_provider()=='resend':
+        response=requests.post('https://api.resend.com/emails',headers={'Authorization':'Bearer '+os.environ['RESEND_API_KEY'].strip()},json={'from':os.environ['IDENTITY_FROM'],'to':[email],'subject':subject,'text':message},timeout=12,allow_redirects=False)
+        response.raise_for_status()
+        if response.status_code not in (200,201,202):raise ValueError('mail delivery rejected')
+    else:raise ValueError('mail provider unsupported')
 
 @app.post('/api/identity/send')
 def identity_send():
@@ -262,7 +285,7 @@ def identity_send():
         with tx() as c:sql(c,'DELETE FROM veltrix_email_codes WHERE purpose=? AND email=? AND nonce=?',(purpose,email,nonce))
         # Do not log addresses, codes, response body or provider secrets.
         status=exc.response.status_code if isinstance(exc,requests.HTTPError) and exc.response is not None else 0
-        app.logger.warning('VELTRIX identity email delivery failed: status=%s sender=%s',status,mail_sender_mode())
+        app.logger.warning('VELTRIX identity email delivery failed: status=%s provider=%s sender=%s',status,mail_provider(),mail_sender_mode())
         # Same response as a nonexistent account, avoiding a provider-failure enumeration channel.
     return jsonify(ok=True)
 
