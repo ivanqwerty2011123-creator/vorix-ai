@@ -338,7 +338,8 @@ def yandex_callback():
             uid,stored_email=row
             if uid=='owner' or stored_email==owner():return yandex_failure()
         else:
-            if not yandex_registration_open() or email==owner():return yandex_failure()
+            allowed={item.strip().lower() for item in os.getenv('YANDEX_TEST_EMAILS','').split(',') if item.strip()}
+            if (not yandex_registration_open() and email not in allowed) or email==owner():return yandex_failure()
             if sql(c,'SELECT id FROM veltrix_users WHERE email=?',(email,)).fetchone():return yandex_failure()
             uid=uuid.uuid4().hex;stored_email=email
             inserted=sql(c,'INSERT INTO veltrix_users(id,email,password_hash,created_at) VALUES (?,?,?,?) ON CONFLICT(email) DO NOTHING RETURNING id',(uid,email,generate_password_hash(secrets.token_urlsafe(48),method='scrypt'),now())).fetchone()
