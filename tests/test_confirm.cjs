@@ -15,11 +15,18 @@ const dialog = new Dialog();
 let focused=0;
 const ctx = { $$:()=>dialog, document:{activeElement:{isConnected:true,focus(){focused++}}}, e:s=>String(s).replace(/</g,'&lt;'),tr:(ru,en)=>en };
 vm.createContext(ctx);
+const brandStart=html.indexOf('function brand()');
+const brandEnd=html.indexOf('function render()',brandStart);
+assert(brandStart>=0 && brandEnd>brandStart);
+vm.runInContext(html.slice(brandStart,brandEnd),ctx);
 vm.runInContext(html.slice(start,end),ctx);
 (async()=>{
   let p=ctx.vxConfirm('Test','Warning','Accept');
   assert(dialog.open);
   assert(dialog.innerHTML.includes('Warning'));
+  assert(dialog.innerHTML.includes('class="vx-mark"'));
+  assert(dialog.innerHTML.includes('class="vx-word"'));
+  assert(html.includes('.vx-confirm h2{margin:12px 0;font-family:var(--font-display)'));
   assert(dialog.innerHTML.includes('value="cancel" autofocus'));
   assert.equal(await ctx.vxConfirm('Other','Warning','Accept'),false);
   dialog.close('cancel');assert.equal(await p,false);

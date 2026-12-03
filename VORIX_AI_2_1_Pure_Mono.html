@@ -511,13 +511,13 @@ html{scroll-padding-top:90px}body{overflow-x:hidden}.global-site{font-family:var
 .vx-confirm{width:min(440px,calc(100% - 32px));max-height:calc(100dvh - 32px);overflow:auto;padding:26px;margin:auto;border:1px solid #d3dacd;border-radius:22px;background:#fff;color:#161b14;box-shadow:0 24px 80px #101a1555;font-family:var(--font-ui,system-ui,sans-serif)}
 .vx-confirm::backdrop{background:#10171099;backdrop-filter:blur(5px)}
 .vx-confirm[open]{animation:gxIn .2s ease-out both}
-.vx-confirm h2{margin:12px 0;font-size:23px;line-height:1.2;color:#151a13}
+.vx-confirm h2{margin:12px 0;font-family:var(--font-display);font-size:clamp(22px,3vw,31px);font-weight:500;line-height:1.25;color:#151a13;letter-spacing:-.03em;font-optical-sizing:auto}
 .vx-confirm p{font-size:14px;line-height:1.6;color:#505b4b;margin:0 0 22px}
-.vx-confirm-mark{display:grid;place-items:center;width:42px;height:42px;background:#b5ff00;border-radius:12px;color:#131a0a;font-size:24px;font-weight:800}
-.vx-confirm-label{font-size:11px;font-weight:750;letter-spacing:.13em;color:#526246;margin-top:16px}
+.vx-confirm-brand .vx-brand{padding:0;gap:12px;display:flex;align-items:center}.vx-confirm-brand .brand-icon{width:44px;height:42px;color:#101315}.vx-confirm-brand .brand-name{max-width:155px;color:#111}.vx-confirm-brand .vx-mark{width:100%;height:auto}.vx-confirm-brand .vx-word{width:100%;height:auto}
+.vx-confirm-label{font-family:var(--font-ui);font-size:12px;font-weight:750;letter-spacing:.1em;color:#414d38;margin-top:22px}
 .vx-confirm-actions{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .vx-confirm-actions button{min-height:48px;padding:12px;border:1px solid #d3dacd;border-radius:10px;background:#f8faf6;color:#151a13;font:inherit;font-weight:700;cursor:pointer}
-.vx-confirm-actions button[value="accept"]{background:#b5ff00;border-color:#b5ff00}
+.vx-confirm-actions button[value="accept"]{background:var(--vx-lime);border-color:#a1db00;color:#152000}.vx-confirm-actions button[value="accept"]:hover{background:#a6e900;box-shadow:0 6px 18px #83b30030}
 .vx-confirm-actions button:focus-visible{outline:2px solid #3c5600;outline-offset:3px}
 @media(max-width:360px){.vx-confirm-actions{grid-template-columns:1fr}}
 @media(prefers-reduced-motion:reduce){.vx-confirm[open]{animation:none}}
@@ -706,7 +706,7 @@ function vxConfirm(title,message,acceptLabel){
   const dialog=$$('vx-confirm-dialog');
   if(!dialog||dialog.open||typeof dialog.showModal!=='function')return Promise.resolve(false);
   const previous=document.activeElement;
-  dialog.innerHTML=`<form method="dialog"><div class="vx-confirm-mark" aria-hidden="true">V</div><div class="vx-confirm-label">VELTRIX / SECURITY</div><h2 id="vx-confirm-title">${e(title)}</h2><p id="vx-confirm-message">${e(message)}</p><div class="vx-confirm-actions"><button value="cancel" autofocus>${e(tr('Отмена','Cancel'))}</button><button value="accept">${e(acceptLabel)}</button></div></form>`;
+  dialog.innerHTML=`<form method="dialog"><div class="vx-confirm-brand">${brand()}</div><div class="vx-confirm-label gx-kicker">${e(tr('Безопасность','Security'))}</div><h2 id="vx-confirm-title">${e(title)}</h2><p id="vx-confirm-message">${e(message)}</p><div class="vx-confirm-actions"><button value="cancel" autofocus>${e(tr('Отмена','Cancel'))}</button><button value="accept">${e(acceptLabel)}</button></div></form>`;
   dialog.returnValue='cancel';
   return new Promise(resolve=>{
     const cancel=()=>{dialog.returnValue='cancel'};
