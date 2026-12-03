@@ -89,6 +89,7 @@ def schema():
             sql(c,'CREATE TABLE IF NOT EXISTS veltrix_email_codes (purpose TEXT NOT NULL, email TEXT NOT NULL, account_id TEXT NOT NULL, nonce TEXT NOT NULL, digest TEXT NOT NULL, expires BIGINT NOT NULL, attempts INTEGER NOT NULL, PRIMARY KEY(purpose,email))')
             sql(c,'CREATE TABLE IF NOT EXISTS veltrix_oauth_identities (provider TEXT NOT NULL, subject TEXT NOT NULL, account_id TEXT NOT NULL UNIQUE, PRIMARY KEY(provider,subject))')
             sql(c,'CREATE TABLE IF NOT EXISTS veltrix_yandex_flows (state_hash TEXT PRIMARY KEY, expires BIGINT NOT NULL)')
+            sql(c,'CREATE TABLE IF NOT EXISTS veltrix_recovery_codes (account_id TEXT NOT NULL, digest TEXT NOT NULL, PRIMARY KEY(account_id,digest))')
             if not DATABASE_URL:sql(c,'CREATE TABLE IF NOT EXISTS state (id INTEGER PRIMARY KEY, data TEXT NOT NULL)')
         schema_ready=True
 
@@ -166,7 +167,7 @@ def budget(kind,key,period,maximum):
 def guard():
     if not request.path.startswith('/api/'): return
     if request.method not in ('GET','HEAD') and request.headers.get('X-Vorix-Request')!='1':return err('Недопустимый запрос',403)
-    if request.path not in ('/api/me','/api/login','/api/register','/api/health','/api/vk/callback','/api/identity/send','/api/identity/reset','/api/logout','/api/yandex/start','/api/yandex/callback') and not auth():return err('Войдите в кабинет',401)
+    if request.path not in ('/api/me','/api/login','/api/register','/api/health','/api/vk/callback','/api/identity/send','/api/identity/reset','/api/logout','/api/yandex/start','/api/yandex/callback','/api/identity/recovery/reset') and not auth():return err('Войдите в кабинет',401)
 @app.errorhandler(500)
 def internal_error(exc):return err('Временная ошибка сервера. Попробуйте позже.',503)
 @app.after_request
@@ -199,7 +200,7 @@ def pwa_worker():
 @app.get('/api/health')
 def health():return jsonify(ok=True)
 @app.get('/api/me')
-def me():return jsonify(authenticated=auth(),registration_open=registration_open(),identity_mail=email_enabled(),yandex_login=yandex_enabled())
+def me():return jsonify(authenticated=auth(),registration_open=registration_open(),identity_mail=email_enabled(),yandex_login=yandex_enabled(),recovery_available=recovery_enabled())
 
 def valid_email(email):return isinstance(email,str) and len(email)<=254 and bool(re.fullmatch(r'[^\s@]+@[^\s@]+\.[^\s@]+',email))
 def valid_password(password):return isinstance(password,str) and 12<=len(password)<=128
@@ -411,8 +412,61 @@ def identity_reset():
         if not row or not email_verified(c,row[0],email) or not consume_code(c,'reset',email,row[0],b.get('email_code')):return err('Код неверный или истёк',400)
         uid=row[0];sql(c,'UPDATE veltrix_users SET password_hash=? WHERE id=?',(generate_password_hash(password,method='scrypt'),uid))
         revoke_sessions(c,uid)
+        sql(c,'DELETE FROM veltrix_recovery_codes WHERE account_id=?',(uid,))
         sql(c,'DELETE FROM veltrix_email_codes WHERE email=?',(email,))
     session.clear();return jsonify(ok=True)
+
+def recovery_enabled():
+    return bool(ready() and (DATABASE_URL or LOCAL_TEST))
+
+def recovery_digest(uid,code):
+    return hashlib.sha256(('veltrix-recovery-v1:'+uid+':'+code).encode()).hexdigest()
+
+def recovery_normalize(code):
+    if not isinstance(code,str) or len(code)>64:return ''
+    value=code.strip().lower().replace('-','').replace(' ','')
+    return value if re.fullmatch(r'[0-9a-f]{32}',value) else ''
+
+@app.post('/api/identity/recovery/generate')
+def recovery_generate():
+    if not recovery_enabled():return err('Резервные коды пока недоступны',503)
+    uid,email=g.account
+    if uid=='owner':return err('Пароль владельца управляется через Render',403)
+    if body().get('confirmed') is not True:return err('Подтвердите создание нового набора')
+    if not budget('recovery_generate',uid,3600,5):return err('Повторите позже',429)
+    sid=session_id()
+    if not sid:return err('Войдите снова',401)
+    with lock,tx() as c:
+        user=sql(c,'SELECT id FROM veltrix_users WHERE id=?'+(' FOR UPDATE' if DATABASE_URL else ''),(uid,)).fetchone()
+        nowt=int(time.time())
+        recent=sql(c,'SELECT 1 FROM veltrix_sessions WHERE sid_hash=? AND account_id=? AND expires>? AND expires<=?',(sid_hash(sid),uid,nowt+SESSION_SECONDS-300,nowt+SESSION_SECONDS)).fetchone()
+        if not user or not recent:return err('Для создания кодов выйдите и войдите снова. С момента входа должно пройти не более 5 минут.',403)
+        values=[secrets.token_hex(16) for _ in range(10)]
+        sql(c,'DELETE FROM veltrix_recovery_codes WHERE account_id=?',(uid,))
+        for value in values:
+            sql(c,'INSERT INTO veltrix_recovery_codes(account_id,digest) VALUES (?,?)',(uid,recovery_digest(uid,value)))
+    return jsonify(codes=['-'.join(value[i:i+8] for i in range(0,32,8)) for value in values])
+
+@app.post('/api/identity/recovery/reset')
+def recovery_reset():
+    if not recovery_enabled():return err('Резервные коды пока недоступны',503)
+    if auth():return err('Сначала выйдите из кабинета',409)
+    b=body();email=str(b.get('email','')).strip().lower();password=b.get('password');code=recovery_normalize(b.get('recovery_code'))
+    if not valid_email(email) or not valid_password(password) or not code:return err('Проверьте email, резервный код и новый пароль (12–128 символов)')
+    if not (budget('recovery_reset','global',60,30) and budget('recovery_reset',hashlib.sha256(email.encode()).hexdigest(),3600,10)):return err('Слишком много попыток. Повторите позже.',429)
+    failure='Неверный email или резервный код'
+    if email==owner():return err(failure,400)
+    with lock,tx() as c:
+        row=sql(c,'SELECT id FROM veltrix_users WHERE email=?'+(' FOR UPDATE' if DATABASE_URL else ''),(email,)).fetchone()
+        if not row:return err(failure,400)
+        uid=row[0]
+        used=sql(c,'DELETE FROM veltrix_recovery_codes WHERE account_id=? AND digest=? RETURNING digest',(uid,recovery_digest(uid,code))).fetchone()
+        if not used:return err(failure,400)
+        sql(c,'UPDATE veltrix_users SET password_hash=? WHERE id=?',(generate_password_hash(password,method='scrypt'),uid))
+        revoke_sessions(c,uid)
+        sql(c,'DELETE FROM veltrix_email_codes WHERE email=?',(email,))
+    session.clear()
+    return jsonify(ok=True)
 
 @app.post('/api/identity/revoke')
 def identity_revoke():
@@ -440,7 +494,8 @@ def state():
     with tx() as c:
         verified=uid!='owner' and email_verified(c,uid,email)
         active=sql(c,'SELECT COUNT(*) FROM veltrix_sessions WHERE account_id=? AND expires>?',(uid,int(time.time()))).fetchone()[0]
-    s.update(email=email,ai_connected=bool(os.getenv('GEMINI_API_KEY')),identity_mail=email_enabled(),email_verified=verified,owner_account=uid=='owner',active_sessions=active);return jsonify(s)
+        recovery_count=sql(c,'SELECT COUNT(*) FROM veltrix_recovery_codes WHERE account_id=?',(uid,)).fetchone()[0] if uid!='owner' else 0
+    s.update(recovery_available=recovery_enabled() and uid!='owner',recovery_count=recovery_count,email=email,ai_connected=bool(os.getenv('GEMINI_API_KEY')),identity_mail=email_enabled(),email_verified=verified,owner_account=uid=='owner',active_sessions=active);return jsonify(s)
 @app.patch('/api/settings')
 def settings():
     with lock:
