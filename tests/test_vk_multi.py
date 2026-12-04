@@ -42,6 +42,11 @@ class CommunityTests(unittest.TestCase):
         r = self.client.post('/api/vk/community/connect', json={}, headers={'X-Vorix-Request': '1'})
         self.assertEqual(r.status_code, 401)
 
+    def test_external_enrollment_closed_by_default(self):
+        with patch.object(service, 'account_id', return_value='external'), patch.object(service, 'auth', return_value=True), patch.dict(os.environ, {'VK_PUBLIC_COMMUNITY_ENROLLMENT': '0'}):
+            r = self.client.post('/api/vk/community/connect', json={}, headers={'X-Vorix-Request': '1'})
+        self.assertEqual(r.status_code, 403)
+
     def test_vault_round_trip(self):
         vault = service.vk_vault()
         self.assertEqual(json.loads(vault.decrypt(self.encrypted.encode()))['secret'], 'second-secret')
