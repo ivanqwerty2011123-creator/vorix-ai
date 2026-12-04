@@ -1223,6 +1223,7 @@ def vk_draft_finish(event, lease, status, answer=''):
 # Reserved non-numeric identifiers cannot be enrolled or used by the VK API routes.
 VK_SMOKE_GROUP='__veltrix_smoke__'
 VK_SMOKE_ACCOUNT='__veltrix_smoke__'
+VK_SMOKE_GEMINI_PROMPT='Объясни одним коротким предложением, что такое CRM.'
 
 def vk_smoke_seed(run_id=None):
     if run_id is None:
@@ -1234,10 +1235,11 @@ def vk_smoke_seed(run_id=None):
             sql(c,'DELETE FROM veltrix_vk_communities WHERE group_id=? AND account_id=? AND credentials=?',
                 (VK_SMOKE_GROUP,VK_SMOKE_ACCOUNT,'synthetic:no-token'))
         return False
-    if not re.fullmatch(r'[0-9a-f]{32}',run_id) or not DATABASE_URL or not vk_multi_queue_enabled() or os.getenv('VK_MULTI_DRAFTS_ENABLED')!='1':
+    if not re.fullmatch(r'(?:gemini:)?[0-9a-f]{32}',run_id) or not DATABASE_URL or not vk_multi_queue_enabled() or os.getenv('VK_MULTI_DRAFTS_ENABLED')!='1':
         return False
     at=int(time.time())
-    payload=vk_vault().encrypt(json.dumps({'peer_id':1,'message_id':1,'text':'Привет'},ensure_ascii=False).encode()).decode('ascii')
+    prompt=VK_SMOKE_GEMINI_PROMPT if run_id.startswith('gemini:') else 'Привет'
+    payload=vk_vault().encrypt(json.dumps({'peer_id':1,'message_id':1,'text':prompt},ensure_ascii=False).encode()).decode('ascii')
     with tx() as c:
         sql(c,'INSERT INTO veltrix_vk_communities(group_id,account_id,credentials,confirmed,created_at) VALUES (?,?,?,?,?) ON CONFLICT(group_id) DO NOTHING',
             (VK_SMOKE_GROUP,VK_SMOKE_ACCOUNT,'synthetic:no-token',1,at))
@@ -1260,9 +1262,17 @@ def vk_draft_once(generator=None):
     try:
         msg=json.loads(vault.decrypt(payload.encode('ascii')))
         synthetic=(group==VK_SMOKE_GROUP and aid==VK_SMOKE_ACCOUNT)
+        gemini_smoke=synthetic and bool(re.fullmatch(r'smoke:gemini:[0-9a-f]{32}',event))
         if synthetic:
-            if msg!={'peer_id':1,'message_id':1,'text':'Привет'} or not re.fullmatch(r'smoke:[0-9a-f]{32}',event):
+            prompt=VK_SMOKE_GEMINI_PROMPT if gemini_smoke else 'Привет'
+            if msg!={'peer_id':1,'message_id':1,'text':prompt} or not re.fullmatch(r'smoke:(?:gemini:)?[0-9a-f]{32}',event):
                 raise ValueError('invalid synthetic fixture')
+            if gemini_smoke:
+                # A crash or expired lease must never repeat an external smoke request.
+                with tx() as c:
+                    attempt=sql(c,'SELECT attempts FROM veltrix_vk_drafts WHERE event_key=? AND lease=? AND status=?',(event,lease,'working')).fetchone()
+                if not attempt or attempt[0]!=1:
+                    return 'failed' if vk_draft_finish(event,lease,'failed') else 'stale'
             state=initial()
         else:
             with tx() as c:
@@ -1274,6 +1284,9 @@ def vk_draft_once(generator=None):
         # No client-editable transcript or other visitors in context.
         isolated=dict(workspace=state.get('workspace',{}),knowledge=state.get('knowledge',[]),messages=[])
         answer,mode=(vk_fast_answer if synthetic else (generator or vk_fast_answer))(msg['text'],isolated,aid,'VK:'+group+':'+str(msg['peer_id']))
+        if gemini_smoke and (mode!='Gemini' or not isinstance(answer,str) or not answer.strip()):
+            # A local fallback is not evidence that the external provider worked.
+            return 'failed' if vk_draft_finish(event,lease,'failed') else 'stale'
         if not isinstance(answer,str) or not answer.strip():
             raise ValueError('empty draft')
         encrypted=vault.encrypt(json.dumps({'text':subscription_prefix(aid)+answer[:2000],'mode':mode},ensure_ascii=False).encode()).decode('ascii')

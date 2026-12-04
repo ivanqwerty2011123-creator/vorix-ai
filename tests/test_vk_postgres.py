@@ -178,3 +178,44 @@ class PostgreSQLFlow(unittest.TestCase):
                 self.assertEqual(json.loads(service.vk_vault().decrypt(rows[0][1].encode())),{'peer_id':1,'message_id':1,'text':'Привет'})
             self.assertFalse(service.vk_smoke_seed())
         self.assertIsNone(service.vk_callback_smoke(data))
+
+    def test_gemini_smoke_requires_provider_response(self):
+        from unittest.mock import Mock
+        run_id='gemini:'+'d'*32
+        response=Mock()
+        response.json.return_value={'candidates':[{'content':{'parts':[{'text':'CRM помогает управлять отношениями с клиентами.'}]}}]}
+        with patch.dict(os.environ,{'VK_MULTI_SMOKE_ID':run_id,'GEMINI_API_KEY':'test-only-not-real','GEMINI_MODEL':'gemini-2.5-flash'}):
+            self.assertTrue(service.vk_smoke_seed())
+            self.assertTrue(service.vk_smoke_seed())
+            service.requests.post.reset_mock()
+            service.requests.post.side_effect=None
+            service.requests.post.return_value=response
+            self.assertEqual(service.vk_draft_once(),'drafted')
+            self.assertEqual(service.vk_draft_once(),'empty')
+            service.requests.post.assert_called_once()
+            call=service.requests.post.call_args
+            self.assertTrue(call.args[0].startswith('https://generativelanguage.googleapis.com/'))
+            self.assertEqual(call.kwargs['json']['contents'],[{'role':'user','parts':[{'text':service.VK_SMOKE_GEMINI_PROMPT}]}])
+            self.assertNotIn('Hello owner',json.dumps(call.kwargs['json']))
+            with service.tx() as c:
+                row=service.sql(c,'SELECT status,answer,attempts FROM veltrix_vk_drafts WHERE event_key=?',('smoke:'+run_id,)).fetchone()
+                self.assertEqual((row[0],row[2]),('ready',1))
+                self.assertEqual(json.loads(service.vk_vault().decrypt(row[1].encode()))['mode'],'Gemini')
+        self.assertFalse(service.vk_smoke_seed(''))
+
+    def test_gemini_smoke_rejects_fallback_and_reclaim(self):
+        run_id='gemini:'+'e'*32
+        with patch.dict(os.environ,{'GEMINI_API_KEY':''}):
+            self.assertTrue(service.vk_smoke_seed(run_id))
+            self.assertEqual(service.vk_draft_once(),'failed')
+            with service.tx() as c:
+                row=service.sql(c,'SELECT status,answer,attempts FROM veltrix_vk_drafts WHERE event_key=?',('smoke:'+run_id,)).fetchone()
+                self.assertEqual(tuple(row),('failed','',1))
+        self.assertFalse(service.vk_smoke_seed(''))
+        self.assertTrue(service.vk_smoke_seed(run_id))
+        self.assertIsNotNone(service.vk_draft_claim(int(__import__('time').time())))
+        with service.tx() as c:
+            service.sql(c,'UPDATE veltrix_vk_drafts SET lease_until=0 WHERE event_key=?',('smoke:'+run_id,))
+        with patch.object(service,'vk_fast_answer',side_effect=AssertionError('must not repeat request')):
+            self.assertEqual(service.vk_draft_once(),'failed')
+        self.assertFalse(service.vk_smoke_seed(''))
