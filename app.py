@@ -612,7 +612,9 @@ def gemini(message,s):
     return answer
 @app.post('/api/chat')
 def chat():
-    raw=body().get('message','')
+    payload=body();raw=payload.get('message','');request_id=payload.get('request_id')
+    if request_id is not None and (not isinstance(request_id,str) or not re.fullmatch(r'[0-9a-f]{32}',request_id)):
+        return err('Некорректный идентификатор сообщения')
     if not isinstance(raw,str):return err('Введите текст сообщения')
     message=raw.strip()
     if not message or len(message)>4000:return err('Введите сообщение до 4000 символов')
@@ -622,14 +624,25 @@ def chat():
     try:
         if not chat_slots.acquire(blocking=False):return err('Помощник занят. Попробуйте позже.',429)
         try:
-            return process_chat(message,uid)
+            return process_chat(message,uid,request_id)
         finally:chat_slots.release()
     finally:stripe.release()
 
-def process_chat(message,uid):
-    if not budget('chat',uid,60,8):return err('Слишком много запросов',429)
+def chat_replay(state,request_id,message):
+    if request_id is None:return None
+    rows=[r for r in state.get('messages',[]) if r.get('dialog')=='Внутренний чат' and r.get('request_id')==request_id]
+    if not rows:return None
+    if len(rows)!=2 or rows[0].get('direction')!='in' or rows[1].get('direction')!='out' or rows[0].get('text')!=message:
+        return err('Идентификатор уже использован для другого сообщения',409)
+    return jsonify(ok=True,reply=rows[1]['text'],ai_error=rows[1].get('ai_error'),replayed=True)
+
+def process_chat(message,uid,request_id=None):
     with lock:
-        s=load();enabled={f['key']:f['enabled'] for f in s['flows']}
+        s=load()
+        replay=chat_replay(s,request_id,message)
+        if replay is not None:return replay
+        enabled={f['key']:f['enabled'] for f in s['flows']}
+    if not budget('chat',uid,60,8):return err('Слишком много запросов',429)
     # A slow upstream request must not block other CRM operations.
     reply=fallback(message,s);mode='База знаний';ai_error=None
     if not enabled.get('answer'):reply='Автоответ отключён.';mode='Без автоответа'
@@ -663,8 +676,13 @@ def process_chat(message,uid):
         # Reload after the network request: preserve concurrent edits and VK messages.
         s=load()
         current={f['key']:f['enabled'] for f in s['flows']}
+        replay=chat_replay(s,request_id,message)
+        if replay is not None:return replay
         for direction,value,m in [('in',message,'visitor'),('out',reply,mode)]:
-            s['messages'].append(dict(id=uuid.uuid4().hex,dialog='Внутренний чат',direction=direction,text=value,mode=m,created_at=now()))
+            row=dict(id=uuid.uuid4().hex,dialog='Внутренний чат',direction=direction,text=value,mode=m,created_at=now())
+            if request_id is not None:row['request_id']=request_id
+            if direction=='out' and ai_error:row['ai_error']=ai_error
+            s['messages'].append(row)
         s['messages']=s['messages'][-500:]
         if enabled.get('lead') and current.get('lead') and len(s['leads'])<1000:
             s['leads'].insert(0,dict(id=uuid.uuid4().hex,name='Обращение из чата',company='',phone='',source='Внутренний чат',status='new',value=0,note=message[:1000],created_at=now()))
