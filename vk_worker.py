@@ -1,4 +1,4 @@
-"""Run the opt-in draft worker as a separate process, never inside gunicorn."""
+"""Run the opt-in draft worker; separate process preferred, embedded pilot optional."""
 import argparse
 import logging
 import os
