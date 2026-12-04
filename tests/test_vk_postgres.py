@@ -24,7 +24,7 @@ class PostgreSQLFlow(unittest.TestCase):
         for p in (patch.object(service,'db',side_effect=lambda:psycopg.connect(dsn,options='-c search_path='+schema)),
                   patch.object(service,'schema_ready',False),
                   patch.dict(os.environ,{'VK_COMMUNITY_ENCRYPTION_KEY':self.key.decode(),'VK_GROUP_ID':'111',
-                    'VK_PUBLIC_COMMUNITY_ENROLLMENT':'1','VK_MULTI_QUEUE_ENABLED':'1','VK_MULTI_DRAFTS_ENABLED':'1',
+                    'VK_PUBLIC_COMMUNITY_ENROLLMENT':'0','VK_CLOSED_BETA_ENABLED':'1','VK_CLOSED_BETA_PAIRS':'b'*32+':333','VK_MULTI_QUEUE_ENABLED':'1','VK_MULTI_DRAFTS_ENABLED':'1',
                     'VK_MULTI_DELIVERY_ENABLED':'1','VK_MULTI_PRIVATE_VAULT_READY':'1','VK_MULTI_DELIVERY_TEST_GROUP':'222',
                     'GEMINI_API_KEY':''}),
                   patch.object(service.requests,'post',side_effect=AssertionError('unexpected network request'))):
@@ -32,7 +32,7 @@ class PostgreSQLFlow(unittest.TestCase):
             self.addCleanup(p.stop)
         service.schema()
         with service.tx() as c:
-            for aid,group in [('owner','222'),('beta','333')]:
+            for aid,group in [('owner','222'),('b'*32,'333')]:
                 service.sql(c,'INSERT INTO veltrix_vk_links(account_id,vk_uid,group_id) VALUES (?,?,?)',(aid,'15',group))
                 state=service.initial()
                 state['workspace']['greeting']='Hello '+aid
@@ -57,7 +57,7 @@ class PostgreSQLFlow(unittest.TestCase):
             raise AssertionError('unexpected VK method')
         keys={}
         with patch.object(service,'vk_method',side_effect=fake_vk):
-            for aid,group in [('owner','222'),('beta','333')]:
+            for aid,group in [('owner','222'),('b'*32,'333')]:
                 result=self.api(aid,'connect',{'group_id':group,'token':'test_only_token_for_group_'+group})
                 self.assertEqual(result.status_code,200,result.get_data(as_text=True))
                 keys[group]=result.json['callback_secret']
@@ -72,12 +72,12 @@ class PostgreSQLFlow(unittest.TestCase):
         self.assertEqual(service.vk_draft_once(),'drafted')
         self.assertEqual(service.vk_draft_once(),'empty')
         a=self.api('owner','drafts?group_id=222').json['drafts'][0]
-        b=self.api('beta','drafts?group_id=333').json['drafts'][0]
+        b=self.api('b'*32,'drafts?group_id=333').json['drafts'][0]
         self.assertEqual(a['answer'],'VELTRIX: Hello owner')
-        self.assertEqual(b['answer'],'VELTRIX: Hello beta')
-        self.assertEqual(self.api('beta','drafts?group_id=222').status_code,404)
+        self.assertEqual(b['answer'],'VELTRIX: Hello '+'b'*32)
+        self.assertEqual(self.api('b'*32,'drafts?group_id=222').status_code,404)
         decision={'group_id':'222','event_key':a['event_key'],'action':'approve'}
-        self.assertEqual(self.api('beta','drafts/decision',decision).status_code,409)
+        self.assertEqual(self.api('b'*32,'drafts/decision',decision).status_code,409)
         self.assertEqual(self.api('owner','drafts/decision',decision).json['status'],'approved')
         send={'group_id':'222','event_key':a['event_key'],'confirm':True}
         with patch.object(service,'vk_method',return_value=123) as vk:
@@ -112,13 +112,13 @@ class PostgreSQLFlow(unittest.TestCase):
         payload={'order_id':order_id,'confirm_test':True}
         with patch.dict(os.environ,{'VELTRIX_PAYMENT_SANDBOX_ENABLED':'1','VELTRIX_YOOKASSA_TEST_ENABLED':'1','YOOKASSA_TEST_SHOP_ID':'123','YOOKASSA_TEST_SECRET':'test_dummy_key_not_real'}), patch('billing_yookassa.requests.request') as http:
             http.side_effect=[shop,reply(payment),shop,reply(payment),shop,reply(dict(payment,status='succeeded',paid=True))]
-            self.assertEqual(api('beta','orders',payload).status_code,403)
+            self.assertEqual(api('b'*32,'orders',payload).status_code,403)
             self.assertEqual(api('owner','orders',payload).status_code,200)
             self.assertEqual(api('owner','orders',payload).status_code,200)
             self.assertEqual(len(api('owner','orders').json['orders']),1)
             self.assertEqual(api('owner','checkout',payload).json['confirmation_url'],url)
             self.assertEqual(api('owner','checkout',payload).status_code,409)
-            self.assertEqual(api('beta','verify',payload).status_code,403)
+            self.assertEqual(api('b'*32,'verify',payload).status_code,403)
             self.assertFalse(api('owner','verify',payload).json['verified'])
             self.assertTrue(api('owner','verify',payload).json['verified'])
             item=api('owner','orders').json['orders'][0]
