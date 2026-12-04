@@ -386,5 +386,42 @@ class TrialAdminTests(InboxTests):
         self.assertEqual(self.trial(action='revoke').status_code,409)
         self.assertEqual(service.subscription_for(self.aid)['plan'],'pro')
 
+class SandboxOrderTests(InboxTests):
+    def setUp(self):
+        super().setUp()
+        p=patch.dict(os.environ,{'VELTRIX_PAYMENT_SANDBOX_ENABLED':'1'})
+        p.start()
+        self.addCleanup(p.stop)
+        self.order_id='12345678-1234-4234-8234-123456789abc'
+
+    def api(self,aid='owner',payload=None):
+        with patch.object(service,'auth',return_value=True),patch.object(service,'account_id',return_value=aid):
+            client=service.app.test_client()
+            path='/api/billing/sandbox/orders'
+            return client.get(path) if payload is None else client.post(path,json=payload,headers={'X-Vorix-Request':'1'})
+
+    def test_create_idempotent_no_entitlement(self):
+        payload={'order_id':self.order_id,'confirm_test':True}
+        with patch.object(service.requests,'post',side_effect=AssertionError('unexpected network')):
+            first=self.api(payload=payload)
+            second=self.api(payload=payload)
+        self.assertEqual(first.status_code,200)
+        self.assertEqual(first.json,second.json)
+        self.assertFalse(first.json['payment_charged'])
+        self.assertFalse(first.json['subscription_activated'])
+        self.assertEqual(len(self.api().json['orders']),1)
+        self.assertEqual(service.subscription_for('owner')['plan'],'free')
+
+    def test_order_permissions_and_validation(self):
+        payload={'order_id':self.order_id,'confirm_test':True}
+        self.assertEqual(self.api('alpha',payload).status_code,403)
+        self.assertEqual(self.api('alpha').status_code,403)
+        self.assertEqual(self.api(payload=dict(payload,amount='0.01')).status_code,400)
+        self.assertEqual(self.api(payload=dict(payload,confirm_test=False)).status_code,400)
+        self.assertEqual(self.api(payload=dict(payload,order_id='bad')).status_code,400)
+        with patch.dict(os.environ,{'VELTRIX_PAYMENT_SANDBOX_ENABLED':'0'}):
+            self.assertEqual(self.api(payload=payload).status_code,403)
+        self.assertEqual(self.api().json['orders'],[])
+
 if __name__ == '__main__':
     unittest.main()
