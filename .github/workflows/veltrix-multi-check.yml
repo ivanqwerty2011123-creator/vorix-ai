@@ -18,6 +18,11 @@ jobs:
       - run: python -m py_compile app.py
       - run: python -m unittest discover -s tests -p test_vk_multi.py -v
       - run: python -m unittest discover -s tests -p 'test_billing_*.py' -v
+      - run: python -m unittest discover -s tests -p test_migration_preflight.py -v
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node tests/test_crm_csv.cjs
   postgres-integration:
     runs-on: ubuntu-latest
     services:
