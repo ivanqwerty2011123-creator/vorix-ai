@@ -839,25 +839,54 @@ def vk_community_drafts():
     with tx() as c:
         if not sql(c,'SELECT group_id FROM veltrix_vk_communities WHERE group_id=? AND account_id=?',(group,aid)).fetchone():
             return err('Сообщество не найдено',404)
-        rows=sql(c, """SELECT i.payload,d.answer,i.created_at
+        rows=sql(c, """SELECT i.payload,d.answer,i.created_at,i.event_key,d.status
             FROM veltrix_vk_inbox i JOIN veltrix_vk_drafts d ON i.event_key=d.event_key
             JOIN veltrix_vk_communities g ON g.group_id=i.group_id AND g.account_id=i.account_id
-            WHERE i.group_id=? AND i.account_id=? AND i.created_at>=? AND d.status='ready'
+            WHERE i.group_id=? AND i.account_id=? AND i.created_at>=? AND d.status IN ('ready','approved','rejected')
             ORDER BY i.created_at DESC,i.event_key DESC LIMIT 20""",(group,aid,int(time.time())-7*86400)).fetchall()
     if not rows:
         return jsonify(drafts=[])
     try:
         vault=vk_vault()
         drafts=[]
-        for payload,answer,created in rows:
+        for payload,answer,created,event_key,status in rows:
             msg=json.loads(vault.decrypt(payload.encode('ascii')))
             reply=json.loads(vault.decrypt(answer.encode('ascii')))
             drafts.append(dict(message=str(msg['text'])[:4000],answer=str(reply['text'])[:2050],
-                               mode=str(reply.get('mode',''))[:100],created_at=created))
+                               mode=str(reply.get('mode',''))[:100],created_at=created,event_key=event_key,status=status))
         return jsonify(drafts=drafts)
     except Exception:
         app.logger.warning('VK multi: draft read failed')
         return err('Не удалось прочитать черновики',503)
+
+@app.post('/api/vk/community/drafts/decision')
+def vk_draft_decision():
+    # Review only. Approval records an explicit choice; it never sends a message.
+    aid=account_id()
+    b=body()
+    group=b.get('group_id')
+    event=b.get('event_key')
+    action=b.get('action')
+    if not isinstance(group,str) or not re.fullmatch(r'[1-9][0-9]{0,11}',group):
+        return err('Некорректный ID')
+    if not isinstance(event,str) or not re.fullmatch(r'vk:'+group+r':[1-9][0-9]{0,9}:[1-9][0-9]{0,18}',event):
+        return err('Некорректное сообщение')
+    if action not in ('approve','reject'):
+        return err('Некорректное действие')
+    status='approved' if action=='approve' else 'rejected'
+    schema()
+    with tx() as c:
+        row=sql(c, """UPDATE veltrix_vk_drafts SET status=?,updated_at=?
+                    WHERE event_key=? AND status='ready' AND EXISTS (
+                      SELECT 1 FROM veltrix_vk_inbox i
+                      JOIN veltrix_vk_communities g ON g.group_id=i.group_id AND g.account_id=i.account_id
+                      WHERE i.event_key=veltrix_vk_drafts.event_key AND i.group_id=?
+                        AND i.account_id=? AND i.created_at>=? AND g.confirmed=1)
+                    RETURNING event_key""",
+                (status,int(time.time()),event,group,aid,int(time.time())-7*86400)).fetchone()
+    if not row:
+        return err('Черновик недоступен или уже обработан',409)
+    return jsonify(ok=True,status=status,sent=False)
 
 def vk_multi_queue_enabled():
     # Keep real message collection disabled until private vault setup and review.
