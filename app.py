@@ -87,6 +87,7 @@ def schema():
             sql(c,'CREATE TABLE IF NOT EXISTS veltrix_subscriptions (account_id TEXT PRIMARY KEY, plan TEXT NOT NULL, expires_at BIGINT NOT NULL, updated_at BIGINT NOT NULL)')
             sql(c,'CREATE TABLE IF NOT EXISTS veltrix_sandbox_orders (order_id TEXT PRIMARY KEY, account_id TEXT NOT NULL, amount TEXT NOT NULL, currency TEXT NOT NULL, status TEXT NOT NULL, created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL)')
             sql(c,'CREATE INDEX IF NOT EXISTS veltrix_sandbox_orders_account ON veltrix_sandbox_orders(account_id,created_at)')
+            sql(c,'CREATE TABLE IF NOT EXISTS veltrix_sandbox_payments (order_id TEXT PRIMARY KEY REFERENCES veltrix_sandbox_orders(order_id) ON DELETE CASCADE, payment_id TEXT UNIQUE, status TEXT NOT NULL, updated_at BIGINT NOT NULL)')
             sql(c,'CREATE TABLE IF NOT EXISTS veltrix_subscription_audit (id TEXT PRIMARY KEY, account_id TEXT NOT NULL, action TEXT NOT NULL, previous_plan TEXT NOT NULL, previous_expiry BIGINT NOT NULL, new_expiry BIGINT NOT NULL, created_at BIGINT NOT NULL)')
             sql(c,'CREATE INDEX IF NOT EXISTS veltrix_subscription_audit_account ON veltrix_subscription_audit(account_id,created_at)')
             sql(c,'CREATE TABLE IF NOT EXISTS veltrix_vk_pilot_events (event_key TEXT PRIMARY KEY, created BIGINT NOT NULL)')
@@ -1292,6 +1293,79 @@ def sandbox_order_list():
     with tx() as c:
         rows=sql(c,'SELECT order_id,amount,currency,status,created_at FROM veltrix_sandbox_orders WHERE account_id=? AND created_at>=? ORDER BY created_at DESC,order_id DESC LIMIT 50',(aid,int(time.time())-30*86400)).fetchall()
     return jsonify(test=True,orders=[dict(order_id=r[0],amount=r[1],currency=r[2],status=r[3],created_at=r[4]) for r in rows])
+
+def sandbox_provider():
+    from billing_yookassa import SandboxClient
+    if os.getenv('VELTRIX_YOOKASSA_TEST_ENABLED')!='1':
+        raise ValueError('disabled')
+    return SandboxClient(os.getenv('YOOKASSA_TEST_SHOP_ID',''),os.getenv('YOOKASSA_TEST_SECRET',''))
+
+@app.post('/api/billing/sandbox/checkout')
+def sandbox_checkout():
+    from billing_sandbox import SandboxOrder
+    from billing_yookassa import SandboxError
+    aid=account_id()
+    if not sandbox_order_access(aid):
+        return err('Тестовые платежи отключены',403)
+    b=body()
+    if b.get('confirm_test') is not True:
+        return err('Подтвердите тестовый платёж')
+    try:
+        order=SandboxOrder(b.get('order_id'),aid)
+        provider=sandbox_provider()
+    except (ValueError,SandboxError):
+        return err('Тестовый магазин не настроен',503)
+    if not budget('sandbox_checkout',aid,60,5):
+        return err('Слишком много попыток',429)
+    schema()
+    at=int(time.time())
+    with tx() as c:
+        row=sql(c,'SELECT order_id FROM veltrix_sandbox_orders WHERE order_id=? AND account_id=? AND created_at>=?',(order.order_id,aid,at-3600)).fetchone()
+        if not row:
+            return err('Свежий тестовый заказ не найден',404)
+        claim=sql(c,"INSERT INTO veltrix_sandbox_payments(order_id,status,updated_at) VALUES (?,'creating',?) ON CONFLICT(order_id) DO NOTHING RETURNING order_id",(order.order_id,at)).fetchone()
+        if not claim:
+            return err('Платёж уже создан или требует проверки',409)
+    # No automatic repeat after an uncertain result or crash.
+    try:
+        data=provider.create(order)
+        pid=data['id']
+        with tx() as c:
+            sql(c,"UPDATE veltrix_sandbox_payments SET payment_id=?,status='created',updated_at=? WHERE order_id=? AND status='creating'",(pid,int(time.time()),order.order_id))
+        return jsonify(test=True,status='created',order_id=order.order_id,subscription_activated=False)
+    except Exception:
+        app.logger.warning('Sandbox payment creation uncertain')
+        with tx() as c:
+            sql(c,"UPDATE veltrix_sandbox_payments SET status='uncertain',updated_at=? WHERE order_id=? AND status='creating'",(int(time.time()),order.order_id))
+        return err('Результат создания неизвестен. Проверьте тестовый магазин.',502)
+
+@app.post('/api/billing/sandbox/verify')
+def sandbox_verify():
+    from billing_sandbox import SandboxOrder
+    from billing_yookassa import SandboxError
+    aid=account_id()
+    if not sandbox_order_access(aid):
+        return err('Тестовые платежи отключены',403)
+    try:
+        order=SandboxOrder(body().get('order_id'),aid)
+        provider=sandbox_provider()
+    except (ValueError,SandboxError):
+        return err('Тестовый магазин не настроен',503)
+    if not budget('sandbox_verify',aid,60,10):
+        return err('Слишком много попыток',429)
+    schema()
+    with tx() as c:
+        row=sql(c,"SELECT p.payment_id FROM veltrix_sandbox_payments p JOIN veltrix_sandbox_orders o ON o.order_id=p.order_id WHERE o.order_id=? AND o.account_id=? AND p.status IN ('created','verified_test')",(order.order_id,aid)).fetchone()
+    if not row or not row[0]:
+        return err('Тестовый платёж не найден',404)
+    try:
+        verified=provider.verify(order,row[0])
+    except SandboxError:
+        return err('Проверка тестового платежа недоступна',502)
+    if verified:
+        with tx() as c:
+            sql(c,"UPDATE veltrix_sandbox_payments SET status='verified_test',updated_at=? WHERE order_id=? AND payment_id=?",(int(time.time()),order.order_id,row[0]))
+    return jsonify(test=True,verified=bool(verified),subscription_activated=False,payment_charged=False)
 
 def subscription_prefix(aid):
     return 'VELTRIX: ' if subscription_for(aid)['branded_replies'] else ''
