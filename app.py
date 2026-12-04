@@ -83,6 +83,8 @@ def schema():
             sql(c,'CREATE TABLE IF NOT EXISTS veltrix_limits (bucket TEXT PRIMARY KEY, n INTEGER NOT NULL)')
             sql(c,'CREATE TABLE IF NOT EXISTS veltrix_vk_pilot_events (event_key TEXT PRIMARY KEY, created BIGINT NOT NULL)')
             sql(c,'CREATE TABLE IF NOT EXISTS veltrix_vk_links (account_id TEXT PRIMARY KEY, vk_uid TEXT NOT NULL, group_id TEXT NOT NULL)')
+            sql(c,'CREATE TABLE IF NOT EXISTS veltrix_vk_communities (group_id TEXT PRIMARY KEY, account_id TEXT NOT NULL, credentials TEXT NOT NULL, confirmed INTEGER NOT NULL, created_at BIGINT NOT NULL)')
+            sql(c,'CREATE INDEX IF NOT EXISTS veltrix_vk_communities_account ON veltrix_vk_communities(account_id)')
             sql(c,'CREATE TABLE IF NOT EXISTS veltrix_vk_flows (flow_hash TEXT PRIMARY KEY, account_id TEXT NOT NULL, verifier TEXT NOT NULL, group_id TEXT NOT NULL, expires BIGINT NOT NULL, status TEXT NOT NULL, vk_uid TEXT NOT NULL)')
             sql(c,'CREATE TABLE IF NOT EXISTS veltrix_sessions (sid_hash TEXT PRIMARY KEY, account_id TEXT NOT NULL, expires BIGINT NOT NULL, owner_tag TEXT NOT NULL)')
             sql(c,'CREATE INDEX IF NOT EXISTS veltrix_sessions_account ON veltrix_sessions(account_id)')
@@ -610,7 +612,9 @@ def vk_status():
     feedback=session.pop('vk_feedback',None)
     if status in ('failed','expired'):
         feedback=feedback or 'Привязка не завершена. Начните заново.'
-    return jsonify(connected=False,configured=vk_enabled(),oauth_enabled=vk_enabled(),
+    with tx() as c:
+        communities = sql(c, 'SELECT group_id, confirmed FROM veltrix_vk_communities WHERE account_id=? ORDER BY created_at', (aid,)).fetchall()
+    return jsonify(communities=[dict(group_id=x[0], confirmed=bool(x[1]), autoreply=False) for x in communities], connected=False,configured=vk_enabled(),oauth_enabled=vk_enabled(),
         identity_linked=bool(identity),vk_user_id=identity[0] if identity else None,
         group_id=identity[1] if identity else (pending[2] if pending else None),messages=[],contacts=[],
         pending_status=status,pending_vk_user_id=candidate,oauth_feedback=feedback)
@@ -706,6 +710,7 @@ def vk_disconnect():
     schema();aid=account_id()
     with lock,tx() as c:
         sql(c,'DELETE FROM veltrix_vk_links WHERE account_id=?',(aid,))
+        sql(c,'DELETE FROM veltrix_vk_communities WHERE account_id=?',(aid,))
         sql(c,'DELETE FROM veltrix_vk_flows WHERE account_id=?',(aid,))
     for key in ('vk_pending','vk_identity','vk_feedback','vk_flow'):session.pop(key,None)
     return jsonify(ok=True)
@@ -730,6 +735,114 @@ def vk_community_check():
 
 @app.route('/api/vk/<path:action>',methods=['POST','PATCH','GET'])
 def vk_unavailable(action):return err('Для сообщений необходим отдельный доступ сообщества VK',503)
+# Multi-community enrollment. New communities receive events but do not send
+# automated replies until the durable per-tenant worker is implemented.
+def vk_vault():
+    from cryptography.fernet import Fernet
+    key = os.getenv('VK_COMMUNITY_ENCRYPTION_KEY', '').strip()
+    if not key:
+        raise ValueError('Missing vault key')
+    return Fernet(key.encode('ascii'))
+
+def vk_method(token, method, params):
+    r = requests.post('https://api.vk.com/method/' + method,
+                      data=dict(params, access_token=token, v='5.199'),
+                      timeout=(4, 12), allow_redirects=False)
+    r.raise_for_status()
+    result = r.json()
+    if not isinstance(result, dict) or 'error' in result or 'response' not in result:
+        raise ValueError('VK rejected request')
+    return result['response']
+
+@app.post('/api/vk/community/connect')
+def vk_community_connect():
+    aid = account_id()
+    if not DATABASE_URL:
+        return err('Требуется PostgreSQL', 503)
+    if not budget('vk_connect', aid, 60, 3):
+        return err('Слишком много попыток', 429)
+    b = body()
+    group = str(b.get('group_id', '')).strip()
+    token = b.get('token')
+    if not re.fullmatch(r'[1-9][0-9]{0,11}', group) or not isinstance(token, str) or not re.fullmatch(r'[A-Za-z0-9._-]{20,1024}', token):
+        return err('Проверьте ID и ключ сообщества')
+    if group == os.getenv('VK_GROUP_ID', '').strip():
+        return err('Это сообщество уже обслуживается отдельным тестовым подключением', 409)
+    schema()
+    with tx() as c:
+        link = sql(c, 'SELECT vk_uid FROM veltrix_vk_links WHERE account_id=?', (aid,)).fetchone()
+        existing = sql(c, 'SELECT account_id FROM veltrix_vk_communities WHERE group_id=?', (group,)).fetchone()
+    if not link:
+        return err('Сначала подтвердите VK ID', 409)
+    if existing:
+        return err('Сообщество уже зарегистрировано. Для повторного подключения сначала отключите его в своём кабинете.', 409)
+    try:
+        vault = vk_vault()
+    except Exception:
+        return err('Хранилище ключей ещё не настроено', 503)
+    try:
+        # A community-scoped key and callback code for the exact group are required.
+        permissions = vk_method(token, 'groups.getTokenPermissions', {})
+        if not isinstance(permissions, dict):
+            raise ValueError('permissions')
+        conv = vk_method(token, 'messages.getConversations', {'group_id': group, 'count': 1})
+        if not isinstance(conv, dict) or 'items' not in conv:
+            raise ValueError('messages permission')
+        code = vk_method(token, 'groups.getCallbackConfirmationCode', {'group_id': group})
+        confirmation = code.get('code') if isinstance(code, dict) else None
+        if not isinstance(confirmation, str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,128}', confirmation):
+            raise ValueError('confirmation')
+    except (requests.RequestException, ValueError, TypeError, KeyError):
+        return err('VK не подтвердил доступ к этому сообществу. Проверьте права ключа и ID.', 403)
+    secret = secrets.token_hex(16)
+    encrypted = vault.encrypt(json.dumps({'token': token, 'secret': secret, 'confirmation': confirmation}).encode()).decode('ascii')
+    with lock, tx() as c:
+        if not sql(c, 'SELECT vk_uid FROM veltrix_vk_links WHERE account_id=?', (aid,)).fetchone():
+            return err('VK ID отвязан', 409)
+        row = sql(c, 'INSERT INTO veltrix_vk_communities(group_id,account_id,credentials,confirmed,created_at) VALUES (?,?,?,?,?) ON CONFLICT(group_id) DO NOTHING RETURNING group_id',
+                  (group, aid, encrypted, 0, int(time.time()))).fetchone()
+        if not row:
+            return err('Сообщество уже зарегистрировано', 409)
+    return jsonify(ok=True, group_id=group, callback_url='https://vorix-ai.onrender.com/api/vk/messages/callback',
+                   callback_secret=secret, confirmed=False, autoreply=False)
+
+@app.post('/api/vk/community/remove')
+def vk_community_remove():
+    aid = account_id()
+    group = str(body().get('group_id', '')).strip()
+    if not re.fullmatch(r'[1-9][0-9]{0,11}', group):
+        return err('Некорректный ID')
+    schema()
+    with lock, tx() as c:
+        sql(c, 'DELETE FROM veltrix_vk_communities WHERE group_id=? AND account_id=?', (group, aid))
+    return jsonify(ok=True)
+
+def vk_multi_callback(data):
+    group = str(data.get('group_id', ''))
+    provided = data.get('secret')
+    if not re.fullmatch(r'[1-9][0-9]{0,11}', group) or not isinstance(provided, str):
+        return 'Forbidden', 403
+    if not DATABASE_URL:
+        return 'Not configured', 503
+    schema()
+    with tx() as c:
+        row = sql(c, 'SELECT credentials FROM veltrix_vk_communities WHERE group_id=?', (group,)).fetchone()
+    if not row:
+        return 'Forbidden', 403
+    try:
+        creds = json.loads(vk_vault().decrypt(row[0].encode('ascii')))
+        if not hmac.compare_digest(provided.encode(), creds['secret'].encode()):
+            return 'Forbidden', 403
+    except Exception:
+        app.logger.warning('VK multi: credential validation failed')
+        return 'Forbidden', 403
+    if data.get('type') == 'confirmation':
+        with tx() as c:
+            sql(c, 'UPDATE veltrix_vk_communities SET confirmed=1 WHERE group_id=? AND credentials=?', (group, row[0]))
+        return creds['confirmation'], 200, {'Content-Type': 'text/plain; charset=utf-8'}
+    # No message content is persisted and no replies are sent during onboarding.
+    return 'ok', 200, {'Content-Type': 'text/plain; charset=utf-8'}
+
 # VK pilot: a single server-configured community, owned by the owner workspace.
 # Bounded in-process jobs; use a durable worker before general production use.
 vk_reply_slots = threading.BoundedSemaphore(2)
@@ -919,6 +1032,8 @@ def vk_messages_callback():
         return 'Bad request', 400
 
     group_id = os.getenv('VK_GROUP_ID', '').strip()
+    if str(data.get('group_id', '')) != group_id:
+        return vk_multi_callback(data)
     secret = os.getenv('VK_CALLBACK_SECRET', '')
     confirmation = os.getenv('VK_CONFIRMATION_CODE', '').strip()
 
