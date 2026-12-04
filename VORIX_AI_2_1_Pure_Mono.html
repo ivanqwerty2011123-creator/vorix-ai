@@ -587,104 +587,29 @@ function normalizeCloudUrl(str){
 }
 function localCloudView(){
  const url=readCloudUrl();
- return `${heading('ИНТЕГРАЦИЯ ВКОНТАКТЕ','ВКонтакте','Подключение сообщества через VK ID и работа с сообщениями — в облачном кабинете.')}
- <div class="cloud-offline-banner">${icon('info',21)}<div><strong>Сейчас открыт автономный HTML-файл</strong><p>CRM, база знаний, внутренний помощник и статистика работают на этом устройстве. Сообщения ВКонтакте, OAuth и автоматические ответы требуют постоянно работающего сервера с разрешениями VK. Один HTML не может заменять сервер.</p></div></div>
- <div class="cloud-info-grid">
-  <div class="cloud-info-item">${icon('users',22)}<strong>VK ID</strong><small>Владелец входит через ВКонтакте и подтверждает права на сообщество.</small></div>
-  <div class="cloud-info-item">${icon('message',22)}<strong>Входящие</strong><small>Сервер получает сообщения сообщества и может сохранить их в CRM.</small></div>
-  <div class="cloud-info-item">${icon('shield',22)}<strong>Разрешённая отправка</strong><small>Для первого обращения нужны согласие человека и разрешение VK, массовой рассылки нет.</small></div>
- </div>
- <div class="vk-layout">
-  <div class="vk-stack">
-   <div class="card vk-pad"><div class="section-title">Открыть облачный VELTRIX</div>
-    <p class="small-sub">Когда администратор опубликует проект на Render, укажи здесь его адрес. После перехода откроется онлайн-версия с входом и подключением VK-сообщества.</p>
-    <form id="cloud-url-form" class="cloud-connect-box" autocomplete="off">
-     <div class="field"><label>Адрес опубликованного сервиса</label><input class="control" name="url" type="url" inputmode="url" maxlength="280" placeholder="https://мой-сервис.onrender.com" value="${e(url)}" required></div>
-     <div class="cloud-open-buttons"><button class="btn btn-primary" type="submit">${icon('arrow',16)} Сохранить и открыть</button>${url?`<button class="btn btn-ghost" type="button" data-action="cloudOpen">Открыть сохранённый адрес</button><button class="btn btn-ghost" type="button" data-action="cloudClear">Очистить адрес</button>`:''}</div>
-     <p class="footnote">Сохраняется только публичный адрес сайта, не пароль и не токен. Пока сервер Render не развёрнут, подключить VK из одного файла невозможно.</p>
-    </form>
-   </div>
-   <div class="card vk-pad"><div class="section-title">Что доступно прямо сейчас</div>
-    <div class="vk-toggle-row"><div><strong>CRM и заявки</strong><p>Добавляй клиентов, меняй статусы и суммы.</p></div>${icon('check',18)}</div>
-    <div class="vk-toggle-row"><div><strong>База знаний</strong><p>Создавай вопросы и ответы для помощника.</p></div>${icon('check',18)}</div>
-    <div class="vk-toggle-row"><div><strong>Внутренний чат</strong><p>Тестовые ответы по базе знаний без внешней нейросети.</p></div>${icon('check',18)}</div>
-    <div class="vk-toggle-row"><div><strong>VK-автоответы</strong><p>Станут доступны после размещения серверной части и подтверждения VK.</p></div>${icon('calendar',18)}</div>
-   </div>
-  </div>
-  <div class="vk-stack"><div class="card vk-pad"><div class="section-title">Как подключается клиент</div>
-    ${[['Открывает сайт','Заходит по опубликованной HTTPS-ссылке VELTRIX.'],['Создаёт кабинет','Входит в своё пространство компании.'],['Выбирает сообщество','Указывает ID или ссылку сообщества.'],['Подтверждает права','Проходит официальную авторизацию ВКонтакте.'],['Включает автоответы','Сообщения принимаются сервером и обрабатываются по правилам.']].map(([t,d],i)=>`<div class="cloud-step"><span class="cloud-step-num">${i+1}</span><div><strong>${t}</strong><p>${d}</p></div></div>`).join('')}
-    <div class="notice" style="margin-top:12px">Реальная авторизация доступна только после настройки VK-приложения и OAuth callback на опубликованном сервере. В этой копии HTML доступен только переход к нему.</div>
-   </div></div>
- </div>`;
+ return `${heading('ИНТЕГРАЦИЯ ВКОНТАКТЕ','ВКонтакте','Сообщения сообщества, автоматические ответы и разрешённые личные обращения.')}
+ <div class="cloud-offline-banner">${icon('info',21)}<div><strong>${tr('Автономный режим','Offline mode')}</strong><p>${tr('CRM и база знаний доступны на этом устройстве. VK ID, сообщения и черновики ИИ требуют облачного сервера.','CRM and knowledge base are available on this device. VK ID, messages and AI drafts require the cloud server.')}</p></div></div>
+ <div class="card vk-pad"><div class="section-title">${tr('Открыть облачный VELTRIX','Open VELTRIX cloud')}</div><form id="cloud-url-form" class="cloud-connect-box" autocomplete="off"><div class="field"><label>${tr('Адрес сервиса','Service URL')}</label><input class="control" name="url" type="url" maxlength="280" placeholder="https://vorix-ai.onrender.com" value="${e(url)}" required></div><div class="cloud-open-buttons"><button class="btn btn-primary" type="submit">${tr('Сохранить и открыть','Save and open')}</button>${url?`<button class="btn btn-ghost" type="button" data-action="cloudOpen">${tr('Открыть сохранённый адрес','Open saved address')}</button><button class="btn btn-ghost" type="button" data-action="cloudClear">${tr('Очистить адрес','Clear address')}</button>`:''}</div><p class="footnote">${tr('Сохраняется только адрес, не пароль и не токен.','Only the URL is stored, not passwords or tokens.')}</p></form></div>`;
 }
 function vkView(){
  const root=heading('ИНТЕГРАЦИЯ ВКОНТАКТЕ','ВКонтакте','Сообщения сообщества, автоматические ответы и разрешённые личные обращения.',mode==='online'?actionBtn('Обновить','vkReload','btn-ghost','refresh'):'');
  if(mode!=='online')return localCloudView();
- if(!vkState)return `${root}<div class="card vk-pad">Загружаем состояние ВКонтакте…</div>`;
- const v=vkState;
- const conn=v.connected;
- const history=(v.messages||[]).slice(-35);
- const contacts=v.contacts||[];
- return `${root}
- <section class="grid cols4" style="margin-bottom:18px">
-  ${metric('message',String(v.received||0),'Получено в этом запуске','Новые сообщения VK')}
-  ${metric('send',String(v.sent||0),'Отправлено','С момента подключения')}
-  ${metric('users',String(contacts.length),'Контакты','До 40 последних')}
-  ${metric('shield',conn?'Активно':'Не подключено','Сообщество',conn?'ID '+v.group_id:'Нет доступа к VK')}
- </section>
- ${v.error?`<div class="notice vk-error">Ошибка соединения: ${e(v.error)}</div>`:''}
- <div class="vk-layout">
- <div class="vk-stack">
-  <div class="card vk-pad">
-   <div class="section-title">${conn?'Сообщество подключено':'Привязать VK ID'}</div>
-   <p class="small-sub">${conn?'Состояние: '+e(v.status)+'. Сообщество авторизовано. После перезапуска тестового сервера потребуется повторное разрешение.':'Сначала подтвердите личность через VK ID. Доступ к сообщениям сообщества подключается отдельно.'}</p>
-   ${v.identity_linked?`<div class="notice">VK ID подтверждён: ${e(String(v.vk_user_id))}. Доступ к сообщениям не подключён.</div><button class="btn btn-ghost" data-action="vkDisconnect">Отвязать VK ID</button>`:''}
-   ${v.identity_linked?`<form id="vk-community-check-form" class="vk-form" autocomplete="off"><div class="field"><label>${tr('Ключ доступа сообщества VK','VK community access token')}</label><input class="control" name="token" type="password" autocomplete="off" required minlength="20" maxlength="1024"></div><button class="btn btn-ghost" type="submit">${tr('Проверить права на чтение','Check read permissions')}</button><p class="footnote" data-vk-check-note role="status">${tr('Однократная проверка. Ключ не сохраняется. Отправка и автоответы не включаются.','One-time check. Token is not stored. Sending and auto-replies are not enabled.')}</p></form>`:''}
-   ${v.identity_linked?`<div class="section-title">Мои сообщества / My communities</div>
-   ${(v.communities||[]).map(c=>`<div class="notice">ID ${e(String(c.group_id))}: ${c.confirmed?'Callback подтверждён':'Ожидает подтверждения'}. Получено: ${Number(c.queued)||0}. Черновики: ${Number(c.drafts_ready)||0}. Ошибки: ${Number(c.drafts_failed)||0}. Автоответы отключены. <button type="button" class="btn btn-ghost" data-vk-drafts="${e(String(c.group_id))}">Черновики ИИ</button> <div data-vk-draft-panel role="status" style="white-space:pre-wrap;overflow-wrap:anywhere" hidden></div><button type="button" class="btn btn-ghost" data-vk-multi-remove="${e(String(c.group_id))}">Отключить</button></div>`).join('')}
-   <form id="vk-multi-connect-form" class="vk-form" autocomplete="off"><div class="field"><label>ID сообщества</label><input class="control" name="group_id" inputmode="numeric" pattern="[1-9][0-9]{0,11}" required></div><div class="field"><label>Ключ доступа сообщества</label><input class="control" type="password" name="token" autocomplete="off" minlength="20" maxlength="1024" required></div><button class="btn btn-primary" type="submit">Подключить сообщество</button><p class="footnote">Ключ сохраняется на сервере в зашифрованном виде. Подключайте только сообщества, которыми вправе управлять.</p><div data-vk-multi-note role="status" style="white-space:pre-wrap;overflow-wrap:anywhere"></div></form>`:''}
-   ${v.oauth_feedback?`<div class="notice vk-error" role="alert">${e(v.oauth_feedback)}</div>`:''}
-   ${conn?`<div class="vk-actions"><a target="_blank" rel="noopener noreferrer" href="https://vk.com/club${Number(v.group_id)}" class="btn btn-ghost">Открыть сообщество</a><button class="btn btn-ghost" data-action="vkDisconnect">Отключить</button></div>`:
-   `<form id="vk-oauth-form" class="vk-form" autocomplete="off">
-    <div class="vk-steps"><span><b>1</b> Введите ссылку</span><span><b>2</b> Войдите в VK</span><span><b>3</b> Подтвердите VK ID</span></div>
-    <div class="field"><label>ID сообщества или ссылка вида vk.com/club123456</label><input class="control" name="group" inputmode="text" maxlength="220" required placeholder="vk.com/club123456" value="${Number(v.group_id)||''}"></div>
-    <button class="btn btn-primary vk-connect-button" type="submit" ${v.oauth_enabled?'':'disabled'}>${icon('check',16)} Подтвердить VK ID</button>
-    <p class="footnote">${v.oauth_enabled?'Откроется официальная страница VK ID. Это подтверждает личность, но не права управления сообществом.':'Администратор платформы ещё не подключил VK OAuth. Для клиентов кнопка заработает после настройки приложения VK и сервера.'}</p>
-    <p class="footnote">Пока поддерживаются числовой ID и ссылки с /club, /public или /event и числом. Короткие адреса сообществ будут поддержаны позже.</p>
-   </form>`}
-  </div>
-  <div class="card vk-pad">
-    <div class="section-title">Автоматизация VK · недоступно до подключения</div>
-    <p class="small-sub">Обработка входящих сообщений потребует отдельного доступа сообщества и доработки сервера. До этого настройки отключены.</p>
-    ${[['create_leads','Создавать заявки из сообщений','Для одного человека создаётся одна карточка VK.'],['auto_reply','Отвечать на входящие автоматически','Не чаще одного автоответа на пользователя за 45 секунд.'],['use_gemini','Использовать Gemini для ответов','Только если модель подключена на сервере; сообщения могут передаваться Google.']].map(([key,label,desc])=>`<div class="vk-toggle-row"><div><strong>${label}</strong><p>${desc}</p></div><input type="checkbox" class="switch" data-vk-setting="${key}" ${v[key]?'checked':''} ${!conn?'disabled':''} aria-label="${label}"></div>`).join('')}
-    <p class="footnote" style="margin-top:13px">По умолчанию ответы отправляются по проверенной базе знаний. Если информации нет — система предлагает обратиться к сотруднику. Вложения без текста не обрабатываются автоматически.</p>
-  </div>
-  <div class="card vk-pad">
-    <div class="section-title">Написать человеку с его разрешения</div>
-    <p class="small-sub">Один адресат и ручное подтверждение отправки. Для первого сообщения нужно реальное согласие на такие обращения и разрешение VK писать от сообщества.</p>
-    <form id="vk-send-form" class="vk-form">
-      <div class="field"><label>VK ID получателя</label><input class="control" name="user_id" type="number" inputmode="numeric" min="1" max="1999999999" placeholder="Числовой ID" required ${!conn?'disabled':''}></div>
-      <div class="field"><label>Текст сообщения</label><textarea class="control" name="message" maxlength="3500" rows="4" required placeholder="Короткое персональное обращение…" ${!conn?'disabled':''}></textarea></div>
-      <div class="field"><label>Основание согласия для первого сообщения</label><textarea class="control" name="consent_evidence" maxlength="500" rows="2" placeholder="Например: человек 29.11 в форме заявки разрешил сообщения VK от сообщества…" ${!conn?'disabled':''}></textarea><div class="field-help">Для ответов уже написавшим это поле не требуется. Просто указанного ID или списка пользователей недостаточно.</div></div>
-      <label class="vk-confirm"><input type="checkbox" name="confirmed" ${!conn?'disabled':''}> Подтверждаю, что сообщение уместно, получатель согласился и правила VK соблюдены.</label>
-      <button class="btn btn-primary" type="submit" ${!conn?'disabled':''}>${icon('send',16)} Отправить одно сообщение</button>
-    </form>
-    <p class="footnote" style="margin-top:12px">Перед отправкой сервер проверяет метод messages.isMessagesFromGroupAllowed. Нельзя отправлять массовые первые обращения, обходить запреты или писать людям, не разрешившим сообщения.</p>
-  </div>
+ if(!vkState)return `${root}<div class="card vk-pad">${tr('Загружаем состояние ВКонтакте…','Loading VK status…')}</div>`;
+ const v=vkState,groups=Array.isArray(v.communities)?v.communities:[];
+ return `${root}<section class="grid cols4" style="margin-bottom:18px">
+ ${metric('shield',v.identity_linked?tr('Подтверждён','Verified'):tr('Не подключён','Not linked'),'VK ID','')}
+ ${metric('users',String(groups.filter(c=>c.confirmed).length),tr('Сообщества','Communities'),tr('Подтверждённые','Confirmed'))}
+ ${metric('message',String(groups.reduce((sum,c)=>sum+(Number(c.queued)||0),0)),tr('Входящие','Incoming'),tr('Сохранённые в очереди','Retained in queue'))}
+ ${metric('bot',String(groups.reduce((sum,c)=>sum+(Number(c.drafts_ready)||0),0)),tr('Черновики','Drafts'),tr('Ожидают проверки','Awaiting review'))}
+ </section><div class="vk-layout"><div class="vk-stack"><div class="card vk-pad"><div class="section-title">${tr('Подтверждение личности VK','VK identity verification')}</div>
+ <p class="small-sub">${tr('VK ID подтверждает личность. Для доступа к сообщениям необходимо отдельно подключить сообщество.','VK ID verifies your identity. Community messaging requires a separate connection.')}</p>
+ ${v.oauth_feedback?`<div class="notice vk-error" role="alert">${e(v.oauth_feedback)}</div>`:''}
+ ${v.identity_linked?`<div class="notice">VK ID: ${e(String(v.vk_user_id))}</div><button class="btn btn-ghost" data-action="vkDisconnect">${tr('Отвязать VK ID','Unlink VK ID')}</button>`:`<form id="vk-oauth-form" class="vk-form" autocomplete="off"><div class="field"><label>${tr('ID сообщества или ссылка vk.com/club123456','Community ID or vk.com/club123456 URL')}</label><input class="control" name="group" maxlength="220" required placeholder="vk.com/club123456" value="${Number(v.group_id)||''}"></div><button class="btn btn-primary" type="submit" ${v.oauth_enabled?'':'disabled'}>${icon('check',16)} ${tr('Подтвердить VK ID','Verify VK ID')}</button><p class="footnote">${v.oauth_enabled?tr('Откроется официальная страница VK ID.','The official VK ID page will open.'):tr('VK OAuth пока недоступен.','VK OAuth is currently unavailable.')}</p></form>`}
  </div>
- <div class="vk-stack">
-   <div class="card vk-pad">
-     <div class="section-title">Контакты сообщества</div>
-     <p class="small-sub">После поступления сообщений здесь появятся VK ID собеседников.</p>
-     ${contacts.length?contacts.map(c=>`<div class="vk-contact"><span>VK ID ${Number(c.peer_id)}</span><a href="https://vk.com/id${Number(c.peer_id)}" target="_blank" rel="noopener noreferrer">Профиль</a></div>`).join(''):`<div class="vk-empty">Контактов пока нет. Попросите тестового пользователя написать вашему сообществу.</div>`}
-   </div>
-   <div class="card vk-pad">
-     <div class="section-title">Последние сообщения</div>
-     <p class="small-sub">История появится после реализации получения сообщений сообщества на сервере.</p>
-     <div class="vk-feed">${history.length?history.map(m=>`<div class="vk-msg ${m.direction==='out'?'out':'in'}"><div class="vk-msg-meta">${m.direction==='out'?'Сообщество →':'←'} VK ID ${Number(m.peer_id)} · ${e(String(m.created_at||''))}</div><div>${e(m.text)}</div></div>`).join(''):`<div class="vk-empty">Сообщений пока нет</div>`}</div>
-   </div>
- </div>
- </div>`;
+ ${v.identity_linked?`<div class="card vk-pad"><div class="section-title">${tr('Проверка разрешений','Permission check')}</div><form id="vk-community-check-form" class="vk-form" autocomplete="off"><div class="field"><label>${tr('Ключ доступа сообщества VK','VK community access token')}</label><input class="control" name="token" type="password" autocomplete="off" required minlength="20" maxlength="1024"></div><button class="btn btn-ghost" type="submit">${tr('Проверить права на чтение','Check read permissions')}</button><p class="footnote" data-vk-check-note role="status">${tr('Однократная проверка. Ключ не сохраняется.','One-time check. Token is not stored.')}</p></form></div><div class="card vk-pad"><div class="section-title">${tr('Мои сообщества','My communities')}</div>
+ ${groups.map(c=>`<div class="notice">ID ${e(String(c.group_id))}: ${c.confirmed?tr('Callback подтверждён','Callback confirmed'):tr('Ожидает подтверждения','Awaiting confirmation')}. ${tr('В очереди','Queued')}: ${Number(c.queued)||0}. ${tr('Черновики','Drafts')}: ${Number(c.drafts_ready)||0}. ${tr('Ошибки','Errors')}: ${Number(c.drafts_failed)||0}. ${tr('Автоответы отключены.','Auto-replies are disabled.')} <button type="button" class="btn btn-ghost" data-vk-drafts="${e(String(c.group_id))}">${tr('Черновики ИИ','AI drafts')}</button><div data-vk-draft-panel role="status" style="white-space:pre-wrap;overflow-wrap:anywhere" hidden></div><button type="button" class="btn btn-ghost" data-vk-multi-remove="${e(String(c.group_id))}">${tr('Отключить','Disconnect')}</button></div>`).join('')}
+ <form id="vk-multi-connect-form" class="vk-form" autocomplete="off"><div class="field"><label>${tr('ID сообщества','Community ID')}</label><input class="control" name="group_id" inputmode="numeric" pattern="[1-9][0-9]{0,11}" required></div><div class="field"><label>${tr('Ключ доступа сообщества','Community access token')}</label><input class="control" type="password" name="token" autocomplete="off" minlength="20" maxlength="1024" required></div><button class="btn btn-primary" type="submit">${tr('Подключить сообщество','Connect community')}</button><p class="footnote">${tr('Подключение ограничено закрытой бетой. Ключ шифруется на сервере. Подключайте только сообщества, которыми вправе управлять.','Enrollment is limited to the closed beta. The token is encrypted on the server. Connect only communities you are authorized to manage.')}</p><div data-vk-multi-note role="status" style="white-space:pre-wrap;overflow-wrap:anywhere"></div></form></div>`:''}
+ </div><div class="vk-stack"><div class="card vk-pad"><div class="section-title">${tr('Режим обработки сообщений','Message processing mode')}</div><p class="small-sub">${tr('В закрытой бете входящие сообщения могут обрабатываться в черновики. Автоматическая отправка для клиентов выключена.','In the closed beta, incoming messages may be processed into drafts. Automatic delivery for customers is disabled.')}</p><div class="notice">${tr('Проверяйте ответы перед одобрением. Доступ к тестовой отправке определяется сервером.','Review drafts before approving. Test delivery access is controlled by the server.')}</div></div></div></div>`;
 }
 
 function pageView(){return ({overview,leads:leadsView,agent:agentView,knowledge:kbView,flows:flowsView,analytics:analyticsView,vk:vkView,settings:settingsView}[page]||overview)()}
@@ -788,7 +713,7 @@ function backupJson(){const pack={format:'VORIX_AI_OFFLINE_V13',saved_at:new Dat
 async function restoreJson(file){if(mode!=='demo'||!file)return;try{if(file.size>5_000_000)throw Error('Файл слишком большой (макс. 5 МБ)');const x=JSON.parse(await file.text());if(x.format!=='VORIX_AI_OFFLINE_V13'||!x.data?.workspace||!Array.isArray(x.data.leads)||!Array.isArray(x.data.knowledge)||!Array.isArray(x.data.messages))throw Error('Неподходящий файл резервной копии');if(!confirm('Заменить текущие локальные данные содержимым резервной копии?'))return;data={...base(),...x.data,email:'',ai_connected:false};saveDemo();render();toast('Данные восстановлены')}catch(err){toast(err.message,'error')}finally{$$('restore-file').value=''}}
 async function action(name,id){switch(name){case 'cloudOpen':{try{const url=normalizeCloudUrl(readCloudUrl());window.location.assign(url)}catch(ex){toast(ex.message,'error')}break}
  case 'cloudClear':{try{localStorage.removeItem(CLOUD_URL_KEY)}catch{}render();toast('Адрес удалён');break}
- case 'openGuide':openGuide();break;case 'vkReload':await loadVK();break;case 'vkDisconnect':if(confirm('Отключить VK до следующего подключения?')){try{await api('/vk/disconnect','POST',{});toast('VK отключён');await loadVK()}catch(ex){toast(ex.message,'error')}}break;case 'menuToggle':setMobileMenu(!mob);break;case 'menuClose':setMobileMenu(false);break;case 'goAgent':page='agent';render();break;case 'goSettings':page='settings';render();break;case 'leadNew':leadModal();break;case 'leadEdit':leadModal(id);break;case 'kbNew':kbModal();break;case 'kbEdit':kbModal(id);break;case 'modalClose':closeModal();break;case 'exportCsv':exportCsv();break;case 'backupJson':backupJson();break;case 'restoreJson':if(mode==='demo')$$('restore-file').click();break;case 'leadDelete':{const l=data.leads.find(x=>String(x.id)===String(id));if(!l)return;if(!confirm(`Удалить заявку «${l.name}»?`))return;const success=await save('DELETE','/leads/'+id,undefined,()=>{data.leads=data.leads.filter(x=>String(x.id)!==String(id))});if(success)toast('Заявка удалена');break}case 'kbDelete':{const item=data.knowledge.find(x=>String(x.id)===String(id));if(!item)return;if(!confirm(`Удалить вопрос «${item.question}»?`))return;const success=await save('DELETE','/knowledge/'+id,undefined,()=>{data.knowledge=data.knowledge.filter(x=>String(x.id)!==String(id))});if(success)toast('Запись удалена');break}case 'resetDemo':if(!confirm('Удалить ВСЕ локальные заявки, знания и сообщения? Это действие нельзя отменить. Сначала сохраните резервную копию.'))return;data=base();saveDemo();render();toast('Локальные данные очищены');break;case 'logout':chatRetry=null;if(mode==='online')try{await api('/logout','POST',{});}catch(err){toast(err.message,'error');return}mode='auth';gxScreen='landing';me=null;data=null;page='overview';render();break}}
+ case 'openGuide':openGuide();break;case 'vkReload':await loadVK();break;case 'vkDisconnect':if(confirm(tr('Отвязать VK ID и удалить все подключённые сообщества и их очередь сообщений?','Unlink VK ID and remove all connected communities and their queued messages?'))){try{await api('/vk/disconnect','POST',{});toast('VK отключён');await loadVK()}catch(ex){toast(ex.message,'error')}}break;case 'menuToggle':setMobileMenu(!mob);break;case 'menuClose':setMobileMenu(false);break;case 'goAgent':page='agent';render();break;case 'goSettings':page='settings';render();break;case 'leadNew':leadModal();break;case 'leadEdit':leadModal(id);break;case 'kbNew':kbModal();break;case 'kbEdit':kbModal(id);break;case 'modalClose':closeModal();break;case 'exportCsv':exportCsv();break;case 'backupJson':backupJson();break;case 'restoreJson':if(mode==='demo')$$('restore-file').click();break;case 'leadDelete':{const l=data.leads.find(x=>String(x.id)===String(id));if(!l)return;if(!confirm(`Удалить заявку «${l.name}»?`))return;const success=await save('DELETE','/leads/'+id,undefined,()=>{data.leads=data.leads.filter(x=>String(x.id)!==String(id))});if(success)toast('Заявка удалена');break}case 'kbDelete':{const item=data.knowledge.find(x=>String(x.id)===String(id));if(!item)return;if(!confirm(`Удалить вопрос «${item.question}»?`))return;const success=await save('DELETE','/knowledge/'+id,undefined,()=>{data.knowledge=data.knowledge.filter(x=>String(x.id)!==String(id))});if(success)toast('Запись удалена');break}case 'resetDemo':if(!confirm('Удалить ВСЕ локальные заявки, знания и сообщения? Это действие нельзя отменить. Сначала сохраните резервную копию.'))return;data=base();saveDemo();render();toast('Локальные данные очищены');break;case 'logout':chatRetry=null;if(mode==='online')try{await api('/logout','POST',{});}catch(err){toast(err.message,'error');return}mode='auth';gxScreen='landing';me=null;data=null;page='overview';render();break}}
 async function submitForm(form){const submit=form.querySelector('[type=submit]');if(submit?.disabled)return;if(submit)submit.disabled=true;const value=Object.fromEntries(new FormData(form).entries());try{switch(form.id){case 'cloud-url-form':{const url=normalizeCloudUrl(value.url);try{localStorage.setItem(CLOUD_URL_KEY,url)}catch{}window.location.assign(url);break}
  case 'vk-oauth-form':{if(mode!=='online')throw Error('Сервис должен быть открыт через сервер VELTRIX');vkBusy=true;try{const res=await api('/vk/oauth/start','POST',{group:String(value.group||'').trim()});if(!res.authorize_url || !res.authorize_url.startsWith('https://id.vk.ru/authorize?'))throw Error('Неверная ссылка авторизации');window.location.assign(res.authorize_url);}finally{vkBusy=false}break}case 'vk-send-form':{if(!form.querySelector('[name=confirmed]').checked)throw Error('Подтвердите отправку');const payload={user_id:Number(value.user_id),message:String(value.message||''),consent_evidence:String(value.consent_evidence||''),confirmed:true};if(!confirm('Отправить одно сообщение указанному пользователю от имени сообщества VK?'))break;vkBusy=true;try{const result=await api('/vk/send','POST',payload);toast(result.first?'Разрешённое первое сообщение отправлено':'Сообщение отправлено');await loadVK()}finally{vkBusy=false}break}case 'recovery-generate-form':{if(!await vxConfirm(tr('Новые резервные коды','New recovery codes'),tr('Все старые резервные коды станут недействительными. Сохраните новый набор в безопасном месте.','All previous recovery codes will become invalid. Save the new set in a safe place.'),tr('Создать коды','Generate codes')))break;const result=await api('/identity/recovery/generate','POST',{confirmed:true});if(!Array.isArray(result.codes)||result.codes.length!==10)throw Error(tr('Не удалось получить коды','Could not retrieve codes'));data.recovery_count=10;render();displayModal(`<p>${tr('Сохраните эти коды сейчас. Они показываются только один раз. Не отправляйте их никому.','Save these codes now. They are shown only once. Never share them.')}</p><textarea class="control" rows="10" readonly spellcheck="false" autocomplete="off" aria-label="Recovery codes">${e(result.codes.join('\n'))}</textarea><p class="footnote">${tr('Закройте окно после сохранения.','Close this window after saving.')}</p>`,tr('Ваши резервные коды','Your recovery codes'));break}case 'recovery-reset-form':{try{await api('/identity/recovery/reset','POST',value);form.reset();gxShow('login');toast(tr('Пароль изменён. Войдите снова.','Password changed. Sign in again.'))}catch(ex){const target=$$('gx-form-error');if(target){target.hidden=false;target.textContent=gxLang==='ru'?ex.message:'Request failed. Check the recovery code and password.'}}break}case 'identity-reset-form':{try{await api('/identity/reset','POST',value);gxShow('login');toast(tr('Пароль изменён. Войдите снова.','Password changed. Sign in again.'))}catch(ex){const target=$$('gx-form-error');if(target){target.hidden=false;target.textContent=gxLang==='ru'?ex.message:'Request failed. Check the code and password.'}}break}case 'identity-verify-form':{await api('/identity/verify','POST',value);await refresh();toast('Почта подтверждена');break}case 'identity-revoke-form':{if(!confirm('Завершить все сессии, включая текущую?'))break;await api('/identity/revoke','POST',value);data=null;me=null;page='overview';gxShow('login');break}case 'auth-form':{try{await api(gxScreen==='register'?'/register':'/login','POST',value);mode='online';await refresh();toast('Вы вошли в аккаунт')}catch(ex){mode='auth';const target=$$('gx-form-error');if(target){target.hidden=false;target.textContent=gxLang==='ru'?ex.message:'Request failed. Check the form or server connection.'}else{gxShow('error')}}break}case 'lead-form':{const id=form.dataset.id;const payload={...value,value:Number(value.value)};const success=await save(id?'PATCH':'POST',id?'/leads/'+id:'/leads',payload,()=>{if(id){const row=data.leads.find(x=>String(x.id)===id);Object.assign(row,payload)}else data.leads.unshift({...payload,id:Date.now(),created_at:nowDate()})});if(success){closeModal();toast(id?'Заявка обновлена':'Заявка добавлена')}break}case 'kb-form':{const id=form.dataset.id;const success=await save(id?'PATCH':'POST',id?'/knowledge/'+id:'/knowledge',value,()=>{if(id){const row=data.knowledge.find(x=>String(x.id)===id);Object.assign(row,value)}else data.knowledge.unshift({...value,id:Date.now(),created_at:nowDate()})});if(success){closeModal();toast(id?'Ответ обновлён':'Ответ добавлен')}break}case 'settings-form':{const success=await save('PATCH','/settings',value,()=>{Object.assign(data.workspace,value)});if(success)toast('Настройки сохранены');break}case 'chat-form':{await chatSend(String(value['chat-input']||'').trim());break}}}catch(err){toast(err.message,'error')}finally{if(submit&&submit.isConnected)submit.disabled=false}}
 document.addEventListener('click',evt=>{if(evt.target.id==='modal-backdrop'){closeModal();return}const el=evt.target.closest('[data-action],[data-page],[data-filter],[data-authtab],[data-nav-group],[data-analytics-period]');if(!el)return;if(el.dataset.navGroup){const key=el.dataset.navGroup;navFold[key]=!navFold[key];el.setAttribute('aria-expanded',String(!navFold[key]));el.closest('.nav-section')?.classList.toggle('collapsed',navFold[key]);return}if(el.dataset.page){page=el.dataset.page;mob=false;document.body.style.overflow='';render();if(page==='vk')loadVK();window.scrollTo(0,0);return}if(el.dataset.analyticsPeriod){if(['all','7','30'].includes(el.dataset.analyticsPeriod)){analyticsPeriod=el.dataset.analyticsPeriod;render()}return}if(el.dataset.filter){leadFilter=el.dataset.filter;render();return}if(el.dataset.authtab){authTab=el.dataset.authtab;render();return}if(el.dataset.action)action(el.dataset.action,el.dataset.id)});
@@ -798,33 +723,33 @@ document.addEventListener('submit',async evt=>{
  const btn=f.querySelector('button[type=submit]'), field=f.elements.namedItem('token'), note=f.querySelector('[data-vk-multi-note]');
  const token=field.value.trim(), group_id=f.elements.namedItem('group_id').value.trim();field.value='';btn.disabled=true;
  try{const r=await api('/vk/community/connect','POST',{token,group_id});
- note.textContent='Сохраните эти параметры в Callback API вашего сообщества. Секрет показывается только здесь.\nАдрес: '+r.callback_url+'\nСекрет: '+r.callback_secret+'\nВерсия 5.199. Сохраните секрет, подтвердите сервер и включите Входящее сообщение. Затем обновите страницу Veltrix. Автоответы пока выключены.';
+ note.textContent=tr('Сохраните параметры Callback API. Секрет показывается один раз.','Save the Callback API settings. The secret is shown once.')+'\n'+tr('Адрес: ','URL: ')+r.callback_url+'\n'+tr('Секрет: ','Secret: ')+r.callback_secret+'\n'+tr('Версия 5.199. Подтвердите сервер, включите Входящее сообщение и обновите Veltrix. Автоответы выключены.','Version 5.199. Confirm the server, enable incoming messages, and refresh Veltrix. Auto-replies are disabled.');
  }catch(ex){note.textContent=ex.message}finally{btn.disabled=false}
 });
 document.addEventListener('click',async evt=>{
  const b=evt.target.closest('[data-vk-drafts]');if(!b)return;
  const panel=b.parentElement.querySelector('[data-vk-draft-panel]');if(!panel)return;
  if(!panel.hidden){panel.textContent='';panel.hidden=true;return}
- panel.hidden=false;panel.textContent='Загрузка…';b.disabled=true;
+ panel.hidden=false;panel.textContent=tr("Загрузка…","Loading…");b.disabled=true;
  try{
   const result=await api('/vk/community/drafts?group_id='+encodeURIComponent(b.dataset.vkDrafts));
   if(!panel.isConnected)return;
   panel.textContent='';
-  if(!result.drafts.length){panel.textContent='Пока нет черновиков.';return}
+  if(!result.drafts.length){panel.textContent=tr("Пока нет черновиков.","No drafts yet.");return}
   for(const item of result.drafts){
    const entry=document.createElement('div');entry.className='notice';
-   const label=document.createElement('strong');label.textContent=({ready:'Черновик — не отправлен',approved:'Одобрен — не отправлен',rejected:'Отклонён',sending:'Доставка не подтверждена — проверьте ВК',sent:'Отправлен',uncertain:'Результат неизвестен — проверьте ВК',cancelled:'Отправка отменена'})[item.status]||'Черновик';
-   const text=document.createElement('p');text.textContent='Вопрос: '+item.message+'\nОтвет: '+item.answer;
+   const label=document.createElement('strong');label.textContent=({ready:tr("Черновик — не отправлен","Draft — not sent"),approved:tr("Одобрен — не отправлен","Approved — not sent"),rejected:tr("Отклонён","Rejected"),sending:tr("Доставка не подтверждена — проверьте ВК","Delivery unconfirmed — check VK"),sent:tr("Отправлен","Sent"),uncertain:tr("Результат неизвестен — проверьте ВК","Unknown result — check VK"),cancelled:tr("Отправка отменена","Delivery cancelled")})[item.status]||tr("Черновик","Draft");
+   const text=document.createElement('p');text.textContent=tr("Вопрос: ","Question: ")+item.message+'\nОтвет: '+item.answer;
    entry.append(label,text);
    if(item.status==='ready'){
     const controls=document.createElement('div');
     for(const [action,title] of [['approve','Одобрить'],['reject','Отклонить']]){
-     const choice=document.createElement('button');choice.type='button';choice.className='btn btn-ghost';choice.textContent=title;
+     const choice=document.createElement('button');choice.type='button';choice.className='btn btn-ghost';choice.textContent=action==='approve'?tr('Одобрить','Approve'):tr('Отклонить','Reject');
      choice.addEventListener('click',async ()=>{
       for(const x of controls.querySelectorAll('button'))x.disabled=true;
       try{
        const r=await api('/vk/community/drafts/decision','POST',{group_id:b.dataset.vkDrafts,event_key:item.event_key,action});
-       label.textContent=r.status==='approved'?'Одобрен — не отправлен':'Отклонён';
+       label.textContent=r.status==='approved'?tr("Одобрен — не отправлен","Approved — not sent"):tr("Отклонён","Rejected");
        controls.remove();
       }catch(ex){toast(ex.message,'error');for(const x of controls.querySelectorAll('button'))x.disabled=false}
      });controls.append(choice);
@@ -832,16 +757,16 @@ document.addEventListener('click',async evt=>{
     entry.append(controls);
    }
    if(item.status==='approved'){
-    const send=document.createElement('button');send.type='button';send.className='btn btn-primary';send.textContent=item.can_send?'Отправить в ВК':'Отправка пока отключена';send.disabled=!item.can_send;
+    const send=document.createElement('button');send.type='button';send.className='btn btn-primary';send.textContent=item.can_send?tr("Отправить в ВК","Send to VK"):tr("Отправка пока отключена","Delivery is currently disabled");send.disabled=!item.can_send;
     send.addEventListener('click',async ()=>{
-     if(!confirm('Отправить именно этот одобренный ответ получателю в ВКонтакте?'))return;
+     if(!confirm(tr("Отправить именно этот одобренный ответ получателю в ВКонтакте?","Send this approved reply to the recipient in VK?")))return;
      send.disabled=true;
      try{
       const r=await api('/vk/community/drafts/send','POST',{group_id:b.dataset.vkDrafts,event_key:item.event_key,confirm:true});
-      label.textContent=r.sent===true&&r.status==='sent'?'Отправлен':r.status==='cancelled'?'Отправка отменена':'Результат неизвестен — проверьте ВК';
+      label.textContent=r.sent===true&&r.status==='sent'?tr("Отправлен","Sent"):r.status==='cancelled'?tr("Отправка отменена","Delivery cancelled"):tr("Результат неизвестен — проверьте ВК","Unknown result — check VK");
       send.remove();
      }catch(ex){
-      label.textContent='Статус доставки не подтверждён. Обновите список и проверьте ВК.';
+      label.textContent=tr("Статус доставки не подтверждён. Обновите список и проверьте ВК.","Delivery is unconfirmed. Refresh the list and check VK.");
       toast(ex.message,'error');send.remove();
      }
     });entry.append(send);
@@ -853,7 +778,7 @@ document.addEventListener('click',async evt=>{
 });
 document.addEventListener('click',async evt=>{
  const b=evt.target.closest('[data-vk-multi-remove]');if(!b)return;
- if(!confirm('Отключить сообщество? Ключ будет удалён из Veltrix.'))return;
+ if(!confirm(tr("Отключить сообщество? Ключ будет удалён из Veltrix.","Disconnect this community? Its token will be removed from Veltrix.")))return;
  b.disabled=true;try{await api('/vk/community/remove','POST',{group_id:b.dataset.vkMultiRemove});await loadVK()}catch(ex){toast(ex.message,'error');b.disabled=false}
 });
 document.addEventListener('submit',async evt=>{const f=evt.target;if(f.id!=='vk-community-check-form')return;evt.preventDefault();const button=f.querySelector('button[type=submit]'), field=f.elements.namedItem('token'), note=f.querySelector('[data-vk-check-note]');const token=field.value.trim();field.value='';button.disabled=true;try{await api('/vk/community/check','POST',{token});note.textContent=tr('VK подтвердил доступ на чтение. Ключ не сохранён.','VK confirmed read access. Token was not stored.')}catch(ex){note.textContent=ex.message}finally{button.disabled=false}});

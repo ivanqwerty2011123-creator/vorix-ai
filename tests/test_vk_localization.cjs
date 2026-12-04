@@ -1,0 +1,17 @@
+'use strict';
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+const html=fs.readFileSync('VORIX_AI_2_1_Pure_Mono.html','utf8');
+const code=html.slice(html.indexOf('function localCloudView(){'),html.indexOf('function pageView()'));
+const ctx=vm.createContext({gxLang:'en',tr:(ru,en)=>ctx.gxLang==='ru'?ru:en,e:x=>String(x),icon:()=>'',heading:()=>'',actionBtn:()=>'',metric:()=>'',readCloudUrl:()=>'',mode:'online',vkState:{identity_linked:true,vk_user_id:123,communities:[{group_id:42,confirmed:true,queued:2,drafts_ready:1}]}});
+vm.runInContext(code,ctx);
+const render=()=>vm.runInContext('vkView()',ctx);
+assert.ok(render().includes('My communities'));
+assert.ok(render().includes('Callback confirmed'));
+assert.ok(render().includes('AI drafts'));
+assert.ok(render().includes('Automatic delivery for customers is disabled'));
+assert.ok(!render().includes('vk-send-form'));
+assert.ok(!render().includes('data-vk-setting'));
+ctx.gxLang='ru';assert.ok(render().includes('Мои сообщества'));
+ctx.mode='demo';assert.ok(render().includes('Автономный режим'));
+ctx.gxLang='en';assert.ok(render().includes('Offline mode'));
+console.log('VK localization checks passed');
