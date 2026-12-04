@@ -528,24 +528,39 @@ def state():
     s.update(recovery_available=recovery_enabled() and uid!='owner',recovery_count=recovery_count,email=email,ai_connected=bool(os.getenv('GEMINI_API_KEY')),identity_mail=email_enabled(),email_verified=verified,owner_account=uid=='owner',active_sessions=active,subscription=subscription_for(uid),sandbox_billing=sandbox_order_access(uid));return jsonify(s)
 @app.patch('/api/settings')
 def settings():
+    if not budget('workspace_write',account_id(),60,60):return err('Слишком много запросов. Повторите позже.',429)
+    b=request.get_json(silent=True)
+    if not isinstance(b,dict) or not b or set(b)-{'name','agent','greeting','tone'}:return err('Некорректные данные')
+    updates={}
+    for k,n in [('name',100),('agent',70),('greeting',500)]:
+        if k not in b:continue
+        value=b[k]
+        if not isinstance(value,str) or len(value)>n:return err('Некорректное текстовое поле')
+        if k in ('name','agent') and not value.strip():return err('Заполните обязательные поля')
+        updates[k]=value.strip()
+    if 'tone' in b:
+        if b['tone'] not in ('friendly','formal'):return err('Некорректные данные')
+        updates['tone']=b['tone']
     with lock:
-        s=load();b=body()
-        for k,n in [('name',100),('agent',70),('greeting',500)]:
-            if k in b:s['workspace'][k]=str(b[k])[:n]
-        if b.get('tone') in ('friendly','formal'):s['workspace']['tone']=b['tone']
+        s=load()
+        s['workspace'].update(updates)
         store(s)
     return jsonify(ok=True)
 @app.patch('/api/flows/<key>')
 def flows(key):
+    if not budget('workspace_write',account_id(),60,60):return err('Слишком много запросов. Повторите позже.',429)
+    b=request.get_json(silent=True)
+    if not isinstance(b,dict) or set(b)!={'enabled'} or not isinstance(b['enabled'],bool):return err('Некорректные данные')
     with lock:
         s=load()
         for f in s['flows']:
-            if f['key']==key:f['enabled']=body().get('enabled') is True;store(s);return jsonify(ok=True)
+            if f['key']==key:f['enabled']=b['enabled'];store(s);return jsonify(ok=True)
     return err('Правило не найдено',404)
 @app.route('/api/<collection>',methods=['POST'])
 @app.route('/api/<collection>/<item>',methods=['PATCH','DELETE'])
 def records(collection,item=None):
     if collection not in ('leads','knowledge'):return err('Не найдено',404)
+    if not budget('workspace_write',account_id(),60,60):return err('Слишком много запросов. Повторите позже.',429)
     with lock:
         s=load();rows=s[collection]
         row=next((r for r in rows if str(r['id'])==item),None)
