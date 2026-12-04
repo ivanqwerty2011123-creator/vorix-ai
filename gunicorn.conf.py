@@ -2,6 +2,13 @@
 
 def post_worker_init(worker):
     import app as service
+    import os
+    if service.maintenance_enabled():
+        worker.log.info('Veltrix: maintenance mode; application writers disabled')
+        if os.getenv('VELTRIX_TARGET_DATABASE_URL'):
+            from migration_preflight import configured_check
+            worker.log.info('Veltrix: migration preflight %s',configured_check())
+        return
     if not service.DATABASE_URL:
         worker.log.warning('Veltrix: PostgreSQL not configured')
         return
@@ -18,7 +25,6 @@ def post_worker_init(worker):
         worker.log.error('Veltrix: PostgreSQL schema initialization failed')
         raise RuntimeError('Veltrix database not ready') from None
     # Smoke fixture is opt-in and does not contain customer data or a VK token.
-    import os
     if os.getenv('VK_MULTI_SMOKE_ID') is not None:
         try:
             if service.vk_smoke_seed():
