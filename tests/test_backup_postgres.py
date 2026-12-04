@@ -1,7 +1,7 @@
 """Rehearse a full application-table logical backup on disposable CI databases.
 
 Never accepts production credentials, never prints row contents or archives artifacts.
-Same-version rehearsal only; a real cross-version migration needs separate validation.
+Same-server-major rehearsal on PostgreSQL 17 with the CI client; a real 18-to-17 migration needs separate validation.
 """
 import json
 import os
