@@ -85,6 +85,8 @@ def schema():
             sql(c,'CREATE TABLE IF NOT EXISTS veltrix_workspaces (account_id TEXT PRIMARY KEY, data TEXT NOT NULL)')
             sql(c,'CREATE TABLE IF NOT EXISTS veltrix_limits (bucket TEXT PRIMARY KEY, n INTEGER NOT NULL)')
             sql(c,'CREATE TABLE IF NOT EXISTS veltrix_subscriptions (account_id TEXT PRIMARY KEY, plan TEXT NOT NULL, expires_at BIGINT NOT NULL, updated_at BIGINT NOT NULL)')
+            sql(c,'CREATE TABLE IF NOT EXISTS veltrix_subscription_audit (id TEXT PRIMARY KEY, account_id TEXT NOT NULL, action TEXT NOT NULL, previous_plan TEXT NOT NULL, previous_expiry BIGINT NOT NULL, new_expiry BIGINT NOT NULL, created_at BIGINT NOT NULL)')
+            sql(c,'CREATE INDEX IF NOT EXISTS veltrix_subscription_audit_account ON veltrix_subscription_audit(account_id,created_at)')
             sql(c,'CREATE TABLE IF NOT EXISTS veltrix_vk_pilot_events (event_key TEXT PRIMARY KEY, created BIGINT NOT NULL)')
             sql(c,'CREATE TABLE IF NOT EXISTS veltrix_vk_links (account_id TEXT PRIMARY KEY, vk_uid TEXT NOT NULL, group_id TEXT NOT NULL)')
             sql(c,'CREATE TABLE IF NOT EXISTS veltrix_vk_communities (group_id TEXT PRIMARY KEY, account_id TEXT NOT NULL, credentials TEXT NOT NULL, confirmed INTEGER NOT NULL, created_at BIGINT NOT NULL)')
@@ -1209,6 +1211,45 @@ def subscription_for(aid,at=None):
 @app.get('/api/subscription')
 def subscription_status():
     return jsonify(subscription_for(account_id()))
+
+@app.post('/api/admin/subscriptions/trial')
+def subscription_trial():
+    # Closed, owner-only trials. Not a payment or billing endpoint.
+    if account_id()!='owner':
+        return err('Forbidden',403)
+    if os.getenv('VELTRIX_TRIAL_ADMIN_ENABLED')!='1':
+        return err('Управление тестовыми подписками отключено',403)
+    b=body()
+    aid,action=b.get('account_id'),b.get('action')
+    if not isinstance(aid,str) or not re.fullmatch(r'[0-9a-f]{32}',aid):
+        return err('Некорректный ID аккаунта')
+    if aid!=os.getenv('VELTRIX_TRIAL_TEST_ACCOUNT',''):
+        return err('Аккаунт не допущен к тестированию',403)
+    if action not in ('grant','revoke') or b.get('confirm') is not True:
+        return err('Требуется подтверждение')
+    days=b.get('days',0)
+    if action=='grant' and (type(days) is not int or not 1<=days<=30):
+        return err('Допустимый срок тестовой подписки — 1–30 дней')
+    if not budget('trial_admin','owner',60,5):
+        return err('Слишком много попыток',429)
+    at=int(time.time())
+    expiry=at+days*86400 if action=='grant' else 0
+    schema()
+    with lock,tx() as c:
+        query='SELECT id FROM veltrix_users WHERE id=?'
+        if DATABASE_URL:
+            query+=' FOR UPDATE'
+        if not sql(c,query,(aid,)).fetchone():
+            return err('Аккаунт не найден',404)
+        old=sql(c,'SELECT plan,expires_at FROM veltrix_subscriptions WHERE account_id=?',(aid,)).fetchone()
+        # Never change an existing active paid entitlement of unknown origin.
+        if old and old[0]=='pro' and old[1]>at:
+            last=sql(c,"SELECT id FROM veltrix_subscription_audit WHERE account_id=? AND action='grant' AND new_expiry=? AND created_at=? LIMIT 1",(aid,old[1],sql(c,'SELECT updated_at FROM veltrix_subscriptions WHERE account_id=?',(aid,)).fetchone()[0])).fetchone()
+            if not last:
+                return err('Действующая подписка не является тестовой',409)
+        sql(c,'INSERT INTO veltrix_subscriptions(account_id,plan,expires_at,updated_at) VALUES (?,?,?,?) ON CONFLICT(account_id) DO UPDATE SET plan=excluded.plan,expires_at=excluded.expires_at,updated_at=excluded.updated_at',(aid,'pro' if action=='grant' else 'free',expiry,at))
+        sql(c,'INSERT INTO veltrix_subscription_audit(id,account_id,action,previous_plan,previous_expiry,new_expiry,created_at) VALUES (?,?,?,?,?,?,?)',(uuid.uuid4().hex,aid,action,old[0] if old else 'free',old[1] if old else 0,expiry,at))
+    return jsonify(ok=True,trial=True,subscription=subscription_for(aid),payment_charged=False)
 
 def subscription_prefix(aid):
     return 'VELTRIX: ' if subscription_for(aid)['branded_replies'] else ''

@@ -344,5 +344,47 @@ class SubscriptionTests(InboxTests):
             self.assertEqual(client.post('/api/subscription',json={'plan':'pro'},headers={'X-Vorix-Request':'1'}).status_code,404)
             self.assertEqual(client.get('/api/subscription').json['plan'],'free')
 
+class TrialAdminTests(InboxTests):
+    def setUp(self):
+        super().setUp()
+        self.aid='a'*32
+        self.other='b'*32
+        with service.tx() as c:
+            for uid in (self.aid,self.other):
+                service.sql(c,'INSERT INTO veltrix_users(id,email,password_hash,created_at) VALUES (?,?,?,?)',(uid,uid+'@example.invalid','not-a-password','test'))
+        p=patch.dict(os.environ,{'VELTRIX_TRIAL_ADMIN_ENABLED':'1','VELTRIX_TRIAL_TEST_ACCOUNT':self.aid})
+        p.start()
+        self.addCleanup(p.stop)
+
+    def trial(self,actor='owner',target=None,action='grant',days=7,confirm=True):
+        with patch.object(service,'auth',return_value=True),patch.object(service,'account_id',return_value=actor),patch.object(service,'budget',return_value=True):
+            return service.app.test_client().post('/api/admin/subscriptions/trial',json={'account_id':target or self.aid,'action':action,'days':days,'confirm':confirm},headers={'X-Vorix-Request':'1'})
+
+    def test_trial_permissions_and_validation(self):
+        self.assertEqual(self.trial(actor=self.other).status_code,403)
+        self.assertEqual(self.trial(target=self.other).status_code,403)
+        self.assertEqual(self.trial(days=31).status_code,400)
+        self.assertEqual(self.trial(confirm=False).status_code,400)
+        with patch.dict(os.environ,{'VELTRIX_TRIAL_ADMIN_ENABLED':'0'}):
+            self.assertEqual(self.trial().status_code,403)
+        self.assertEqual(service.subscription_for(self.aid)['plan'],'free')
+
+    def test_trial_grant_and_revoke_audited(self):
+        r=self.trial()
+        self.assertEqual(r.status_code,200)
+        self.assertEqual(r.json['subscription']['plan'],'pro')
+        self.assertFalse(r.json['payment_charged'])
+        self.assertEqual(service.subscription_for(self.other)['plan'],'free')
+        self.assertEqual(self.trial(action='revoke').json['subscription']['plan'],'free')
+        with service.tx() as c:
+            self.assertEqual(service.sql(c,'SELECT COUNT(*) FROM veltrix_subscription_audit WHERE account_id=?',(self.aid,)).fetchone()[0],2)
+
+    def test_existing_non_trial_pro_protected(self):
+        at=int(__import__('time').time())
+        with service.tx() as c:
+            service.sql(c,'INSERT INTO veltrix_subscriptions(account_id,plan,expires_at,updated_at) VALUES (?,?,?,?)',(self.aid,'pro',at+3600,at))
+        self.assertEqual(self.trial(action='revoke').status_code,409)
+        self.assertEqual(service.subscription_for(self.aid)['plan'],'pro')
+
 if __name__ == '__main__':
     unittest.main()
