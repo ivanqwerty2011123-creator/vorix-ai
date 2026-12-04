@@ -88,6 +88,7 @@ def schema():
             sql(c,'CREATE TABLE IF NOT EXISTS veltrix_sandbox_orders (order_id TEXT PRIMARY KEY, account_id TEXT NOT NULL, amount TEXT NOT NULL, currency TEXT NOT NULL, status TEXT NOT NULL, created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL)')
             sql(c,'CREATE INDEX IF NOT EXISTS veltrix_sandbox_orders_account ON veltrix_sandbox_orders(account_id,created_at)')
             sql(c,'CREATE TABLE IF NOT EXISTS veltrix_sandbox_payments (order_id TEXT PRIMARY KEY REFERENCES veltrix_sandbox_orders(order_id) ON DELETE CASCADE, payment_id TEXT UNIQUE, status TEXT NOT NULL, updated_at BIGINT NOT NULL)')
+            sql(c,'CREATE TABLE IF NOT EXISTS veltrix_sandbox_confirmation (order_id TEXT PRIMARY KEY REFERENCES veltrix_sandbox_payments(order_id) ON DELETE CASCADE, url TEXT NOT NULL)')
             sql(c,'CREATE TABLE IF NOT EXISTS veltrix_subscription_audit (id TEXT PRIMARY KEY, account_id TEXT NOT NULL, action TEXT NOT NULL, previous_plan TEXT NOT NULL, previous_expiry BIGINT NOT NULL, new_expiry BIGINT NOT NULL, created_at BIGINT NOT NULL)')
             sql(c,'CREATE INDEX IF NOT EXISTS veltrix_subscription_audit_account ON veltrix_subscription_audit(account_id,created_at)')
             sql(c,'CREATE TABLE IF NOT EXISTS veltrix_vk_pilot_events (event_key TEXT PRIMARY KEY, created BIGINT NOT NULL)')
@@ -512,7 +513,7 @@ def state():
         verified=uid!='owner' and email_verified(c,uid,email)
         active=sql(c,'SELECT COUNT(*) FROM veltrix_sessions WHERE account_id=? AND expires>?',(uid,int(time.time()))).fetchone()[0]
         recovery_count=sql(c,'SELECT COUNT(*) FROM veltrix_recovery_codes WHERE account_id=?',(uid,)).fetchone()[0] if uid!='owner' else 0
-    s.update(recovery_available=recovery_enabled() and uid!='owner',recovery_count=recovery_count,email=email,ai_connected=bool(os.getenv('GEMINI_API_KEY')),identity_mail=email_enabled(),email_verified=verified,owner_account=uid=='owner',active_sessions=active,subscription=subscription_for(uid));return jsonify(s)
+    s.update(recovery_available=recovery_enabled() and uid!='owner',recovery_count=recovery_count,email=email,ai_connected=bool(os.getenv('GEMINI_API_KEY')),identity_mail=email_enabled(),email_verified=verified,owner_account=uid=='owner',active_sessions=active,subscription=subscription_for(uid),sandbox_billing=sandbox_order_access(uid));return jsonify(s)
 @app.patch('/api/settings')
 def settings():
     with lock:
@@ -1291,8 +1292,24 @@ def sandbox_order_list():
         return err('Тестовые заказы отключены',403)
     schema()
     with tx() as c:
-        rows=sql(c,'SELECT order_id,amount,currency,status,created_at FROM veltrix_sandbox_orders WHERE account_id=? AND created_at>=? ORDER BY created_at DESC,order_id DESC LIMIT 50',(aid,int(time.time())-30*86400)).fetchall()
-    return jsonify(test=True,orders=[dict(order_id=r[0],amount=r[1],currency=r[2],status=r[3],created_at=r[4]) for r in rows])
+        rows=sql(c,"SELECT o.order_id,o.amount,o.currency,o.status,o.created_at,p.status,l.url FROM veltrix_sandbox_orders o LEFT JOIN veltrix_sandbox_payments p ON p.order_id=o.order_id LEFT JOIN veltrix_sandbox_confirmation l ON l.order_id=o.order_id WHERE o.account_id=? AND o.created_at>=? ORDER BY o.created_at DESC,o.order_id DESC LIMIT 50",(aid,int(time.time())-30*86400)).fetchall()
+    provider_enabled=os.getenv('VELTRIX_YOOKASSA_TEST_ENABLED')=='1'
+    at=int(time.time())
+    return jsonify(test=True,provider_enabled=provider_enabled,orders=[dict(order_id=r[0],amount=r[1],currency=r[2],status=r[5] or r[3],created_at=r[4],can_checkout=provider_enabled and r[5] is None and r[4]>=at-3600,can_verify=provider_enabled and r[5] in ('created','verified_test'),confirmation_url=sandbox_confirmation_url(r[6]) if provider_enabled and r[5]=='created' else None) for r in rows])
+
+def sandbox_confirmation_url(value):
+    from urllib.parse import urlsplit
+    if not isinstance(value,str) or len(value)>4096 or any(ord(ch)<=32 or ord(ch)==127 for ch in value) or '\\' in value:
+        return None
+    try:
+        parts=urlsplit(value)
+        if parts.scheme!='https' or parts.netloc!='yoomoney.ru' or parts.fragment:
+            return None
+        if parts.path not in ('/api-pages/v2/payment-confirm/epl','/checkout/payments/v2/contract'):
+            return None
+        return value
+    except ValueError:
+        return None
 
 def sandbox_provider():
     from billing_yookassa import SandboxClient
@@ -1330,9 +1347,15 @@ def sandbox_checkout():
     try:
         data=provider.create(order)
         pid=data['id']
+        confirmation=data.get('confirmation')
+        url=sandbox_confirmation_url(confirmation.get('confirmation_url')) if isinstance(confirmation,dict) and confirmation.get('type')=='redirect' else None
         with tx() as c:
-            sql(c,"UPDATE veltrix_sandbox_payments SET payment_id=?,status='created',updated_at=? WHERE order_id=? AND status='creating'",(pid,int(time.time()),order.order_id))
-        return jsonify(test=True,status='created',order_id=order.order_id,subscription_activated=False)
+            updated=sql(c,"UPDATE veltrix_sandbox_payments SET payment_id=?,status='created',updated_at=? WHERE order_id=? AND status='creating' RETURNING order_id",(pid,int(time.time()),order.order_id)).fetchone()
+            if not updated:
+                raise RuntimeError('missing payment claim')
+            if url:
+                sql(c,'INSERT INTO veltrix_sandbox_confirmation(order_id,url) VALUES (?,?)',(order.order_id,url))
+        return jsonify(test=True,status='created',order_id=order.order_id,subscription_activated=False,confirmation_url=url)
     except Exception:
         app.logger.warning('Sandbox payment creation uncertain')
         with tx() as c:
@@ -1365,6 +1388,7 @@ def sandbox_verify():
     if verified:
         with tx() as c:
             sql(c,"UPDATE veltrix_sandbox_payments SET status='verified_test',updated_at=? WHERE order_id=? AND payment_id=?",(int(time.time()),order.order_id,row[0]))
+            sql(c,'DELETE FROM veltrix_sandbox_confirmation WHERE order_id=?',(order.order_id,))
     return jsonify(test=True,verified=bool(verified),subscription_activated=False,payment_charged=False)
 
 def subscription_prefix(aid):

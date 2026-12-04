@@ -451,5 +451,28 @@ class SandboxCheckoutTests(SandboxOrderTests):
             self.assertEqual(self.checkout().status_code,409)
             provider.create.assert_called_once()
 
+class SandboxUITests(SandboxCheckoutTests):
+    def test_confirmation_link_and_status(self):
+        self.api(payload={'order_id':self.order_id,'confirm_test':True})
+        provider=Mock()
+        url='https://yoomoney.ru/api-pages/v2/payment-confirm/epl?orderId=test'
+        provider.create.return_value={'id':'12345678-1234-4234-8234-123456789abc','confirmation':{'type':'redirect','confirmation_url':url}}
+        provider.verify.return_value=True
+        with patch.object(service,'sandbox_provider',return_value=provider),patch.dict(os.environ,{'VELTRIX_YOOKASSA_TEST_ENABLED':'1'}):
+            self.assertTrue(self.api().json['orders'][0]['can_checkout'])
+            self.assertEqual(self.checkout().json['confirmation_url'],url)
+            order=self.api().json['orders'][0]
+            self.assertEqual(order['status'],'created')
+            self.assertEqual(order['confirmation_url'],url)
+            self.assertFalse(order['can_checkout'])
+            self.assertTrue(order['can_verify'])
+            self.assertTrue(self.checkout('verify').json['verified'])
+            self.assertIsNone(self.api().json['orders'][0]['confirmation_url'])
+            self.assertEqual(self.api().json['orders'][0]['status'],'verified_test')
+
+    def test_untrusted_confirmation_rejected(self):
+        for url in ('https://yoomoney.ru.example.com/api-pages/v2/payment-confirm/epl','https://yoomoney.ru@evil.invalid/api-pages/v2/payment-confirm/epl','http://yoomoney.ru/api-pages/v2/payment-confirm/epl','https://yoomoney.ru/other','javascript:alert(1)'):
+            self.assertIsNone(service.sandbox_confirmation_url(url))
+
 if __name__ == '__main__':
     unittest.main()
