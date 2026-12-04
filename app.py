@@ -81,6 +81,7 @@ def schema():
             sql(c,'CREATE TABLE IF NOT EXISTS veltrix_users (id TEXT PRIMARY KEY, email TEXT UNIQUE NOT NULL, password_hash TEXT NOT NULL, created_at TEXT NOT NULL)')
             sql(c,'CREATE TABLE IF NOT EXISTS veltrix_workspaces (account_id TEXT PRIMARY KEY, data TEXT NOT NULL)')
             sql(c,'CREATE TABLE IF NOT EXISTS veltrix_limits (bucket TEXT PRIMARY KEY, n INTEGER NOT NULL)')
+            sql(c,'CREATE TABLE IF NOT EXISTS veltrix_vk_pilot_events (event_key TEXT PRIMARY KEY, created BIGINT NOT NULL)')
             sql(c,'CREATE TABLE IF NOT EXISTS veltrix_vk_links (account_id TEXT PRIMARY KEY, vk_uid TEXT NOT NULL, group_id TEXT NOT NULL)')
             sql(c,'CREATE TABLE IF NOT EXISTS veltrix_vk_flows (flow_hash TEXT PRIMARY KEY, account_id TEXT NOT NULL, verifier TEXT NOT NULL, group_id TEXT NOT NULL, expires BIGINT NOT NULL, status TEXT NOT NULL, vk_uid TEXT NOT NULL)')
             sql(c,'CREATE TABLE IF NOT EXISTS veltrix_sessions (sid_hash TEXT PRIMARY KEY, account_id TEXT NOT NULL, expires BIGINT NOT NULL, owner_tag TEXT NOT NULL)')
@@ -729,6 +730,100 @@ def vk_community_check():
 
 @app.route('/api/vk/<path:action>',methods=['POST','PATCH','GET'])
 def vk_unavailable(action):return err('Для сообщений необходим отдельный доступ сообщества VK',503)
+# VK pilot: a single server-configured community, owned by the owner workspace.
+# Bounded in-process jobs; use a durable worker before general production use.
+vk_reply_slots = threading.BoundedSemaphore(2)
+
+def vk_pilot_reply(group, peer, event_key, message):
+    try:
+        # Only the owner workspace is used; no other tenant's data is read.
+        with lock, tx() as c:
+            row = sql(c, 'SELECT data FROM veltrix_workspaces WHERE account_id=?', ('owner',)).fetchone()
+            state = json.loads(row[0]) if row else initial()
+        if not any(f.get('key') == 'answer' and f.get('enabled') for f in state.get('flows', [])):
+            return
+        if not os.getenv('GEMINI_API_KEY') or not (budget('gemini', 'owner', 86400, 20) and budget('gemini', 'global', 86400, 100)):
+            app.logger.warning('VK pilot: Gemini missing or quota reached')
+            return
+        with app.test_request_context(headers={'X-Veltrix-Language': 'ru'}):
+            answer = gemini(message, state).strip()[:3000]
+        if not answer:
+            return
+        random_id = int(hashlib.sha256(event_key.encode()).hexdigest()[:8], 16) % 2147483647 or 1
+        response = requests.post('https://api.vk.com/method/messages.send', data={
+            'access_token': os.getenv('VK_GROUP_TOKEN', ''),
+            'v': '5.199', 'peer_id': peer, 'random_id': random_id,
+            'message': 'VELTRIX AI (тест): ' + answer
+        }, timeout=10, allow_redirects=False)
+        response.raise_for_status()
+        result = response.json()
+        if 'error' in result or not isinstance(result.get('response'), int):
+            app.logger.warning('VK pilot: messages.send rejected')
+            return
+        # Append to the owner CRM only after confirmed delivery by VK.
+        with lock, tx() as c:
+            row = sql(c, 'SELECT data FROM veltrix_workspaces WHERE account_id=?', ('owner',)).fetchone()
+            state = json.loads(row[0]) if row else initial()
+            for direction, content, mode in [('in', message, 'visitor'), ('out', 'VELTRIX AI (тест): ' + answer, 'Gemini')]:
+                state['messages'].append(dict(id=uuid.uuid4().hex, dialog='VK — тест', direction=direction, text=content, mode=mode, created_at=now()))
+            state['messages'] = state['messages'][-500:]
+            sql(c, 'INSERT INTO veltrix_workspaces(account_id,data) VALUES (?,?) ON CONFLICT(account_id) DO UPDATE SET data=excluded.data', ('owner', json.dumps(state, ensure_ascii=False)))
+        app.logger.info('VK pilot: messages.send succeeded')
+    except Exception:
+        # Never log message bodies, access tokens or upstream response contents.
+        app.logger.warning('VK pilot: reply failed')
+    finally:
+        vk_reply_slots.release()
+
+def vk_pilot_event(data, group):
+    if os.getenv('VK_AUTOREPLY_MODE') != 'test':
+        return 'ok', 200
+    if len(os.getenv('VK_CALLBACK_SECRET', '')) < 24 or not os.getenv('VK_GROUP_TOKEN') or not DATABASE_URL:
+        app.logger.warning('VK pilot: missing database, token or strong callback secret')
+        return 'ok', 200
+    if data.get('type') != 'message_new':
+        return 'ok', 200
+    obj = data.get('object')
+    msg = obj.get('message') if isinstance(obj, dict) else None
+    if not isinstance(msg, dict) or msg.get('out', 0) != 0:
+        return 'ok', 200
+    peer = msg.get('peer_id')
+    if type(peer) is not int or peer <= 0 or peer >= 2000000000 or msg.get('from_id') != peer:
+        return 'ok', 200
+    if str(peer) != os.getenv('VK_TEST_USER_ID', '').strip():
+        return 'ok', 200
+    message = msg.get('text')
+    if not isinstance(message, str) or message.strip().casefold() != 'тест veltrix':
+        return 'ok', 200
+    mid = msg.get('conversation_message_id') or msg.get('id')
+    if type(mid) is not int or mid <= 0:
+        return 'ok', 200
+    event_key = 'vk:' + group + ':' + str(peer) + ':' + str(mid)
+    if not vk_reply_slots.acquire(blocking=False):
+        return 'Busy', 503
+    try:
+        schema()
+        if not budget('vk_pilot', group, 60, 3):
+            vk_reply_slots.release()
+            return 'ok', 200
+        with tx() as c:
+            sql(c, 'DELETE FROM veltrix_vk_pilot_events WHERE created < ?', (int(time.time()) - 7*86400,))
+            claimed = sql(c, 'INSERT INTO veltrix_vk_pilot_events(event_key,created) VALUES (?,?) ON CONFLICT(event_key) DO NOTHING RETURNING event_key', (event_key, int(time.time()))).fetchone()
+        if not claimed:
+            vk_reply_slots.release()
+            return 'ok', 200
+        try:
+            threading.Thread(target=vk_pilot_reply, args=(group, peer, event_key, message.strip()), daemon=True).start()
+        except Exception:
+            with tx() as c:
+                sql(c, 'DELETE FROM veltrix_vk_pilot_events WHERE event_key=?', (event_key,))
+            raise
+    except Exception:
+        vk_reply_slots.release()
+        app.logger.warning('VK pilot: could not schedule reply')
+        return 'Busy', 503
+    return 'ok', 200
+
 # VK community Callback API, separate from VK ID OAuth.
 @app.post('/api/vk/messages/callback')
 def vk_messages_callback():
@@ -753,7 +848,7 @@ def vk_messages_callback():
     if data.get('type') == 'confirmation':
         return confirmation, 200, {'Content-Type': 'text/plain; charset=utf-8'}
 
-    # Message processing is not enabled at this confirmation stage.
-    return 'ok', 200, {'Content-Type': 'text/plain; charset=utf-8'}
+    result, status = vk_pilot_event(data, group_id)
+    return result, status, {'Content-Type': 'text/plain; charset=utf-8'}
 
 if __name__=='__main__':app.run(host='127.0.0.1',port=int(os.getenv('PORT','5000')))
