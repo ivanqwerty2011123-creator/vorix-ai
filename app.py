@@ -726,6 +726,72 @@ def vk_community_check():
         return err('VK unavailable / VK временно недоступен',502)
     return jsonify(ok=True,read_access=True,token_stored=False)
 
+# Single-community pilot. No personal account tokens or unsolicited sends.
+def vk_reply_config():
+    return tuple(os.getenv(k,'').strip() for k in (
+        'VK_COMMUNITY_ID','VK_COMMUNITY_TOKEN','VK_CALLBACK_SECRET','VK_CALLBACK_CONFIRMATION'))
+
+def vk_reply_configured():
+    group,token,secret,confirmation=vk_reply_config()
+    return bool(ready() and (DATABASE_URL or LOCAL_TEST) and
+        re.fullmatch(r'[1-9][0-9]{0,11}',group) and token and
+        24<=len(secret)<=100 and 1<=len(confirmation)<=100)
+
+def vk_reply_enabled():
+    return vk_reply_configured() and os.getenv('VK_AUTOREPLY_ENABLED')=='1'
+
+def vk_plain(value,status=200):
+    return app.response_class(value,status=status,mimetype='text/plain',
+        headers={'Cache-Control':'no-store'})
+
+@app.post('/webhooks/vk')
+def vk_community_webhook():
+    # Callback API is authenticated independently of the browser session.
+    if not vk_reply_configured():return vk_plain('unavailable',503)
+    group,token,secret,confirmation=vk_reply_config()
+    event=body()
+    supplied=event.get('secret')
+    if str(event.get('group_id',''))!=group or not isinstance(supplied,str) or not hmac.compare_digest(supplied.encode(),secret.encode()):
+        return vk_plain('forbidden',403)
+    kind=event.get('type')
+    if kind=='confirmation':return vk_plain(confirmation)
+    if kind!='message_new' or not vk_reply_enabled():return vk_plain('ok')
+    obj=event.get('object')
+    msg=obj.get('message') if isinstance(obj,dict) else None
+    if not isinstance(msg,dict):return vk_plain('ok')
+    peer=msg.get('peer_id');sender=msg.get('from_id');cmid=msg.get('conversation_message_id')
+    if type(peer) is not int or type(sender) is not int or type(cmid) is not int:
+        return vk_plain('ok')
+    if not 0<peer<2000000000 or peer!=sender or cmid<=0 or msg.get('out')!=0:
+        return vk_plain('ok')
+    stamp=msg.get('date')
+    if type(stamp) is not int or not 0<=int(time.time())-stamp<=600:
+        return vk_plain('ok')
+    incoming=msg.get('text','')
+    if not isinstance(incoming,str) or incoming.strip().casefold() in ('стоп','stop','отписаться','не писать'):
+        return vk_plain('ok')
+    # One acknowledgement per peer per hour, and a bounded global quota.
+    if not budget('vk_reply_peer',group+':'+str(peer),3600,1):
+        return vk_plain('ok')
+    if not budget('vk_reply_global',group,86400,100):
+        return vk_plain('ok')
+    greeting=os.getenv('VK_AUTOREPLY_TEXT','Здравствуйте! Это автоматический ответ. Мы получили ваше сообщение и скоро ответим.').strip()[:1000]
+    if not greeting:return vk_plain('ok')
+    # VK uses random_id for idempotency; derive it from the incoming conversation message.
+    rid=int.from_bytes(hashlib.sha256(f'{group}:{peer}:{cmid}'.encode()).digest()[:4],'big')%2147483646+1
+    try:
+        response=requests.post('https://api.vk.com/method/messages.send',
+            data={'access_token':token,'peer_id':peer,'random_id':rid,'message':greeting,'v':'5.199'},
+            timeout=3,allow_redirects=False)
+        response.raise_for_status()
+        result=response.json()
+        if not isinstance(result,dict) or 'error' in result or 'response' not in result:
+            app.logger.warning('VK community autoreply rejected')
+    except (requests.RequestException,ValueError,TypeError):
+        app.logger.warning('VK community autoreply failed')
+    # Deliberately no retry/outbox in this bounded pilot.
+    return vk_plain('ok')
+
 @app.route('/api/vk/<path:action>',methods=['POST','PATCH','GET'])
 def vk_unavailable(action):return err('Для сообщений необходим отдельный доступ сообщества VK',503)
 if __name__=='__main__':app.run(host='127.0.0.1',port=int(os.getenv('PORT','5000')))
