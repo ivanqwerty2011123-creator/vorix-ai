@@ -188,14 +188,22 @@ def budget(kind,key,period,maximum):
 def guard():
     if request.path == '/api/vk/messages/callback' and request.method == 'POST': return
     if not request.path.startswith('/api/'): return
-    if request.method not in ('GET','HEAD') and request.headers.get('X-Vorix-Request')!='1':return err('Недопустимый запрос',403)
+    if request.method not in ('GET','HEAD'):
+        # Fetch Metadata is an additional browser boundary; the existing custom
+        # header is still required for clients that do not send Fetch Metadata.
+        if request.headers.get('Sec-Fetch-Site') in ('cross-site','same-site'):return err('Недопустимый запрос',403)
+        if request.headers.get('X-Vorix-Request')!='1':return err('Недопустимый запрос',403)
     if request.path not in ('/api/me','/api/login','/api/register','/api/health','/api/vk/callback','/api/identity/send','/api/identity/reset','/api/logout','/api/yandex/start','/api/yandex/callback','/api/identity/recovery/reset') and not auth():return err('Войдите в кабинет',401)
 @app.errorhandler(500)
 def internal_error(exc):return err('Временная ошибка сервера. Попробуйте позже.',503)
 @app.after_request
 def headers(r):
     r.headers['X-Content-Type-Options']='nosniff';r.headers['X-Frame-Options']='DENY';r.headers['Referrer-Policy']='no-referrer'
-    if request.path.startswith('/api/'):r.headers['Cache-Control']='no-store'
+    r.headers['Permissions-Policy']='camera=(), microphone=(), geolocation=()'
+    if request.path.startswith('/api/') or request.path in ('/','/VORIX_AI_2_1_Pure_Mono.html'):
+        r.headers['Cache-Control']='no-store'
+    if os.getenv('RENDER')=='true':
+        r.headers['Strict-Transport-Security']='max-age=31536000'
     return r
 @app.get('/')
 @app.get('/VORIX_AI_2_1_Pure_Mono.html')

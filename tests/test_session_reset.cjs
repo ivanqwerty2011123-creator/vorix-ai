@@ -1,0 +1,13 @@
+'use strict';
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+const html=fs.readFileSync('VORIX_AI_2_1_Pure_Mono.html','utf8');
+const def=html.split('\n').find(l=>l.startsWith('function resetWorkspaceSession('));
+assert.ok(def);
+const calls=[];
+const ctx=vm.createContext({workspaceResetting:false,mode:'online',data:{private:'old'},me:{email:'old'},vkState:{communities:['old']},chatRetry:{message:'old'},closeModal:()=>calls.push('close'),gxShow:()=>calls.push('landing'),location:{pathname:'/',replace:x=>calls.push(x)}});
+vm.runInContext(def+'\nresetWorkspaceSession();resetWorkspaceSession();',ctx);
+for(const key of ['data','me','vkState','chatRetry'])assert.equal(ctx[key],null);
+assert.equal(ctx.mode,'auth');assert.deepEqual(calls,['close','landing','/']);
+assert.ok(html.includes("await api('/logout','POST',{});"));
+assert.ok(html.includes("await api(gxScreen==='register'?'/register':'/login','POST',value);resetWorkspaceSession()"));
+console.log('Session reset checks passed');
