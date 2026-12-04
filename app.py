@@ -853,7 +853,8 @@ def vk_community_drafts():
             msg=json.loads(vault.decrypt(payload.encode('ascii')))
             reply=json.loads(vault.decrypt(answer.encode('ascii')))
             drafts.append(dict(message=str(msg['text'])[:4000],answer=str(reply['text'])[:2050],
-                               mode=str(reply.get('mode',''))[:100],created_at=created,event_key=event_key,status=status))
+                               mode=str(reply.get('mode',''))[:100],created_at=created,event_key=event_key,status=status,
+                               can_send=(status=='approved' and created>=int(time.time())-86400 and vk_delivery_enabled(aid,group))))
         return jsonify(drafts=drafts)
     except Exception:
         app.logger.warning('VK multi: draft read failed')
