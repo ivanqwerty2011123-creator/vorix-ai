@@ -23,6 +23,7 @@ jobs:
       - run: python -m unittest discover -s tests -p test_chat_responsiveness.py -v
       - run: python -m unittest discover -s tests -p test_chat_retry.py -v
       - run: python -m unittest discover -s tests -p test_server_localization.py -v
+      - run: python -m unittest discover -s tests -p test_browser_security.py -v
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -32,6 +33,7 @@ jobs:
       - run: node tests/test_workspace_localization.cjs
       - run: node tests/test_dashboard_localization.cjs
       - run: node tests/test_vk_localization.cjs
+      - run: node tests/test_session_reset.cjs
   postgres-integration:
     runs-on: ubuntu-latest
     services:
