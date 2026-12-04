@@ -29,3 +29,16 @@ A configured read-only migration preflight may still run.
 
 This flag is an application gate, not a database write lock, full backup or proof of quiescence.
 Do not start a migration solely because the health endpoint reports maintenance.
+
+## Post-restore comparison
+
+While the source is still the active DATABASE_URL and both databases are
+quiescent, set VELTRIX_MIGRATION_COMPARE=1 together with the existing target
+preflight connection and maintenance mode. The comparison verifies schema,
+constraints, target privacy, every field of all 21 tables, and session advisory
+lock support. It reads in bounded batches and reports only a status; row data
+must never be logged. The read-only target role must be able to see every
+application row. Both snapshots must be stable for the result to be meaningful.
+Expect rows_match; any other result blocks switching. Disable comparison and
+clear the temporary target connection before reopening traffic. This is not
+a backup or evidence that a migration has actually occurred.
