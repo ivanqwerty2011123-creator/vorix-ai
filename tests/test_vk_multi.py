@@ -198,5 +198,38 @@ class RunnerTests(unittest.TestCase):
                 self.assertEqual(vk_worker.run(threading.Event(),once=True,process=process),'error')
             self.assertNotIn('private test string',str(logs.output))
 
+class DraftReviewTests(InboxTests):
+    def make_drafts(self):
+        for group, creds, message in [('222','cred-a','alpha message'),('333','cred-b','beta message')]:
+            self.event(group,creds,message)
+        at=int(__import__('time').time())
+        for _ in range(2):
+            row=service.vk_draft_claim(at)
+            answer=Fernet(self.key).encrypt(json.dumps({'text':'reply '+row[2],'mode':'test'}).encode()).decode()
+            self.assertTrue(service.vk_draft_finish(row[0],row[-1],'ready',answer))
+
+    def test_review_own_drafts_only(self):
+        self.make_drafts()
+        client=service.app.test_client()
+        with patch.object(service,'auth',return_value=True),patch.object(service,'account_id',return_value='alpha'):
+            r=client.get('/api/vk/community/drafts?group_id=222')
+            self.assertEqual(r.status_code,200)
+            self.assertEqual(r.json['drafts'][0]['message'],'alpha message')
+            self.assertEqual(r.json['drafts'][0]['answer'],'reply alpha')
+            self.assertNotIn('beta',r.get_data(as_text=True))
+            self.assertEqual(r.headers.get('Cache-Control'),'no-store')
+            self.assertEqual(client.get('/api/vk/community/drafts?group_id=333').status_code,404)
+
+    def test_review_requires_authentication(self):
+        self.assertEqual(service.app.test_client().get('/api/vk/community/drafts?group_id=222').status_code,401)
+
+    def test_review_excludes_expired(self):
+        self.make_drafts()
+        with service.tx() as c:
+            service.sql(c,'UPDATE veltrix_vk_inbox SET created_at=1')
+        with patch.object(service,'auth',return_value=True),patch.object(service,'account_id',return_value='alpha'):
+            r=service.app.test_client().get('/api/vk/community/drafts?group_id=222')
+            self.assertEqual(r.json,{'drafts':[]})
+
 if __name__ == '__main__':
     unittest.main()
