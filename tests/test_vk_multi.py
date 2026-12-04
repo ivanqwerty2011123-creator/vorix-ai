@@ -292,5 +292,16 @@ class DeliveryTests(DraftDecisionTests):
             self.assertEqual(self.send().status_code,409)
             vk.assert_called_once()
 
+class DeliveryAvailabilityTests(DeliveryTests):
+    def test_delivery_availability_server_owned(self):
+        self.prepare_delivery()
+        with patch.object(service,'auth',return_value=True),patch.object(service,'account_id',return_value='owner'):
+            response=service.app.test_client().get('/api/vk/community/drafts?group_id=222')
+            self.assertEqual(response.status_code,200)
+            self.assertTrue(response.json['drafts'][0]['can_send'])
+            with patch.dict(os.environ,{'VK_MULTI_DELIVERY_ENABLED':'0'}):
+                response=service.app.test_client().get('/api/vk/community/drafts?group_id=222')
+                self.assertFalse(response.json['drafts'][0]['can_send'])
+
 if __name__ == '__main__':
     unittest.main()
