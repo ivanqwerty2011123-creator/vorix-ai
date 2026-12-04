@@ -42,3 +42,13 @@ application row. Both snapshots must be stable for the result to be meaningful.
 Expect rows_match; any other result blocks switching. Disable comparison and
 clear the temporary target connection before reopening traffic. This is not
 a backup or evidence that a migration has actually occurred.
+
+## Target TLS certificate
+
+The read-only migration probe now uses the public Supabase Root 2021 CA
+downloaded by the project owner from Database Settings. The checked-in
+certificate is public, not a credential. The probe retains verify-full
+(hostname and certificate validation), and fails closed if the certificate is
+missing. The current source connection is unchanged. Before switching production
+DATABASE_URL, separately configure and test verified TLS for the active database.
+Never bypass certificate validation or print the connection string.
