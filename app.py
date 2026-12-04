@@ -1224,8 +1224,9 @@ def vk_draft_finish(event, lease, status, answer=''):
 VK_SMOKE_GROUP='__veltrix_smoke__'
 VK_SMOKE_ACCOUNT='__veltrix_smoke__'
 
-def vk_smoke_seed():
-    run_id=os.getenv('VK_MULTI_SMOKE_ID','')
+def vk_smoke_seed(run_id=None):
+    if run_id is None:
+        run_id=os.getenv('VK_MULTI_SMOKE_ID','')
     schema()
     if not run_id:
         # Only reserved synthetic data is removed when the test is disabled.
@@ -1575,6 +1576,31 @@ def vk_pilot_event(data, group):
         return 'Busy', 503
     return 'ok', 200
 
+def vk_callback_smoke(data):
+    # Called only after the configured pilot group's callback secret is verified.
+    run_id=os.getenv('VK_CALLBACK_SMOKE_ID','')
+    if not re.fullmatch(r'[0-9a-f]{32}',run_id) or os.getenv('VK_AUTOREPLY_MODE')!='test':
+        return None
+    if len(os.getenv('VK_CALLBACK_SECRET',''))<24 or not DATABASE_URL:
+        return None
+    if data.get('type')!='message_new':
+        return None
+    obj=data.get('object')
+    msg=obj.get('message') if isinstance(obj,dict) else None
+    if not isinstance(msg,dict) or msg.get('out',0)!=0:
+        return None
+    peer=msg.get('peer_id')
+    if type(peer) is not int or not 0<peer<2000000000 or msg.get('from_id')!=peer or str(peer)!=os.getenv('VK_TEST_USER_ID','').strip():
+        return None
+    if msg.get('text')!='Тест Veltrix очередь':
+        return None
+    # Fixed synthetic fixture only: never store sender identity or real message text.
+    try:
+        return ('ok',200) if vk_smoke_seed(run_id) else ('Busy',503)
+    except Exception:
+        app.logger.warning('Veltrix: callback smoke fixture failed')
+        return 'Busy',503
+
 # VK community Callback API, separate from VK ID OAuth.
 @app.post('/api/vk/messages/callback')
 def vk_messages_callback():
@@ -1601,7 +1627,8 @@ def vk_messages_callback():
     if data.get('type') == 'confirmation':
         return confirmation, 200, {'Content-Type': 'text/plain; charset=utf-8'}
 
-    result, status = vk_pilot_event(data, group_id)
+    smoke=vk_callback_smoke(data)
+    result, status = smoke if smoke is not None else vk_pilot_event(data, group_id)
     return result, status, {'Content-Type': 'text/plain; charset=utf-8'}
 
 if __name__=='__main__':app.run(host='127.0.0.1',port=int(os.getenv('PORT','5000')))

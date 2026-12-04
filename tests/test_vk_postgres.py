@@ -150,3 +150,31 @@ class PostgreSQLFlow(unittest.TestCase):
         with service.tx() as c:
             self.assertEqual(service.sql(c,'SELECT COUNT(*) FROM veltrix_vk_inbox').fetchone()[0],0)
             self.assertEqual(service.sql(c,'SELECT COUNT(*) FROM veltrix_vk_drafts').fetchone()[0],0)
+
+    def test_real_callback_smoke_routing(self):
+        run_id='c'*32
+        secret='test-only-callback-secret-123456789'
+        env={'VK_CALLBACK_SMOKE_ID':run_id,'VK_AUTOREPLY_MODE':'test','VK_CALLBACK_SECRET':secret,
+             'VK_CONFIRMATION_CODE':'test-code','VK_TEST_USER_ID':'15','VK_MULTI_SMOKE_ID':''}
+        data={'group_id':111,'secret':secret,'type':'message_new',
+              'object':{'message':{'peer_id':15,'from_id':15,'text':'Тест Veltrix очередь','conversation_message_id':42}}}
+        with patch.dict(os.environ,env),patch.object(service,'vk_pilot_event',return_value=('ok',200)) as pilot:
+            self.assertEqual(self.client.post('/api/vk/messages/callback',json=dict(data,secret='wrong')).status_code,403)
+            wrong=dict(data,object={'message':dict(data['object']['message'],peer_id=16,from_id=16)})
+            self.assertEqual(self.client.post('/api/vk/messages/callback',json=wrong).status_code,200)
+            ordinary=dict(data,object={'message':dict(data['object']['message'],text='Привет')})
+            self.assertEqual(self.client.post('/api/vk/messages/callback',json=ordinary).status_code,200)
+            self.assertEqual(pilot.call_count,2)
+            with service.tx() as c:
+                self.assertEqual(service.sql(c,'SELECT COUNT(*) FROM veltrix_vk_inbox').fetchone()[0],0)
+            for _ in range(2):
+                self.assertEqual(self.client.post('/api/vk/messages/callback',json=data).status_code,200)
+            self.assertEqual(pilot.call_count,2)
+            self.assertEqual(service.vk_draft_once(),'drafted')
+            with service.tx() as c:
+                rows=service.sql(c,'SELECT event_key,payload FROM veltrix_vk_inbox').fetchall()
+                self.assertEqual(len(rows),1)
+                self.assertEqual(rows[0][0],'smoke:'+run_id)
+                self.assertEqual(json.loads(service.vk_vault().decrypt(rows[0][1].encode())),{'peer_id':1,'message_id':1,'text':'Привет'})
+            self.assertFalse(service.vk_smoke_seed())
+        self.assertIsNone(service.vk_callback_smoke(data))
