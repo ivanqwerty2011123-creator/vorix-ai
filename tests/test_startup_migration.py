@@ -30,3 +30,25 @@ class StartupMigrationTests(unittest.TestCase):
         with patch.object(service,'DATABASE_URL',''),patch.object(service,'schema') as schema:
             self.hook(self.worker)
             schema.assert_not_called()
+
+    def test_embedded_worker_is_opt_in(self):
+        module=runpy.run_path('gunicorn.conf.py')
+        with patch.dict('os.environ',{'VK_MULTI_EMBEDDED_WORKER_ENABLED':'0'}),patch('threading.Thread') as thread:
+            module['start_embedded_worker'](self.worker)
+            thread.assert_not_called()
+
+    def test_embedded_worker_requires_safety_gates(self):
+        module=runpy.run_path('gunicorn.conf.py')
+        with patch.dict('os.environ',{'VK_MULTI_EMBEDDED_WORKER_ENABLED':'1'}),patch('vk_worker.enabled',return_value=False),patch('threading.Thread') as thread:
+            module['start_embedded_worker'](self.worker)
+            thread.assert_not_called()
+
+    def test_embedded_worker_starts_and_stops_when_enabled(self):
+        module=runpy.run_path('gunicorn.conf.py')
+        with patch.dict('os.environ',{'VK_MULTI_EMBEDDED_WORKER_ENABLED':'1'}),patch('vk_worker.enabled',return_value=True),patch('threading.Thread') as thread:
+            module['start_embedded_worker'](self.worker)
+            thread.return_value.start.assert_called_once()
+            self.assertFalse(self.worker.veltrix_draft_stop.is_set())
+            module['worker_exit'](Mock(),self.worker)
+            self.assertTrue(self.worker.veltrix_draft_stop.is_set())
+            thread.return_value.join.assert_called_once_with(timeout=3)
