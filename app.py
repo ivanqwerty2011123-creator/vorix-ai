@@ -165,6 +165,7 @@ def budget(kind,key,period,maximum):
 
 @app.before_request
 def guard():
+    if request.path == '/api/vk/messages/callback' and request.method == 'POST': return
     if not request.path.startswith('/api/'): return
     if request.method not in ('GET','HEAD') and request.headers.get('X-Vorix-Request')!='1':return err('Недопустимый запрос',403)
     if request.path not in ('/api/me','/api/login','/api/register','/api/health','/api/vk/callback','/api/identity/send','/api/identity/reset','/api/logout','/api/yandex/start','/api/yandex/callback','/api/identity/recovery/reset') and not auth():return err('Войдите в кабинет',401)
@@ -728,4 +729,31 @@ def vk_community_check():
 
 @app.route('/api/vk/<path:action>',methods=['POST','PATCH','GET'])
 def vk_unavailable(action):return err('Для сообщений необходим отдельный доступ сообщества VK',503)
+# VK community Callback API, separate from VK ID OAuth.
+@app.post('/api/vk/messages/callback')
+def vk_messages_callback():
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return 'Bad request', 400
+
+    group_id = os.getenv('VK_GROUP_ID', '').strip()
+    secret = os.getenv('VK_CALLBACK_SECRET', '')
+    confirmation = os.getenv('VK_CONFIRMATION_CODE', '').strip()
+
+    if not group_id or not secret or not confirmation:
+        return 'Not configured', 503
+    if str(data.get('group_id', '')) != group_id:
+        return 'Forbidden', 403
+    provided = data.get('secret')
+    if not isinstance(provided, str) or not hmac.compare_digest(
+        provided.encode('utf-8'), secret.encode('utf-8')
+    ):
+        return 'Forbidden', 403
+
+    if data.get('type') == 'confirmation':
+        return confirmation, 200, {'Content-Type': 'text/plain; charset=utf-8'}
+
+    # Message processing is not enabled at this confirmation stage.
+    return 'ok', 200, {'Content-Type': 'text/plain; charset=utf-8'}
+
 if __name__=='__main__':app.run(host='127.0.0.1',port=int(os.getenv('PORT','5000')))
