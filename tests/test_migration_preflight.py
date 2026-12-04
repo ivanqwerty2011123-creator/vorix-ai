@@ -47,3 +47,19 @@ class MigrationPreflightTests(unittest.TestCase):
         with patch.dict('os.environ',{'VELTRIX_TARGET_DATABASE_URL':'fixture','DATABASE_URL':'source','VELTRIX_MIGRATION_COMPARE':'1','VELTRIX_MAINTENANCE_MODE':'1'}),patch.object(m,'check',return_value='rows_match') as check:
             self.assertEqual(m.configured_check(),'rows_match')
             check.assert_called_once_with('source','fixture',compare=True)
+
+    def test_dashboard_ca_matches_uploaded_certificate(self):
+        from cryptography import x509
+        from cryptography.hazmat.primitives import hashes
+        cert=x509.load_pem_x509_certificate(m.SUPABASE_CA_FILE.read_bytes())
+        self.assertEqual(cert.fingerprint(hashes.SHA256()).hex(),'807025ad50d4ed219d2c9c7d299c004f824eb00cf7f65afef607d07b72e6cafa')
+        self.assertTrue(cert.extensions.get_extension_for_class(x509.BasicConstraints).value.ca)
+        self.assertEqual(m.target_tls_options()['sslmode'],'verify-full')
+        self.assertEqual(m.target_tls_options()['sslrootcert'],str(m.SUPABASE_CA_FILE))
+
+    def test_missing_ca_fails_closed(self):
+        with patch.object(m,'SUPABASE_CA_FILE') as ca:
+            ca.is_file.return_value=False
+            with self.assertRaises(m.ProbeFailure) as error:
+                m.target_tls_options()
+            self.assertEqual(str(error.exception),'target_connect_tls')
