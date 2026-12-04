@@ -55,7 +55,7 @@ def admin_readiness():
 
 def db():
     if DATABASE_URL:return psycopg.connect(DATABASE_URL,connect_timeout=8)
-    c=sqlite3.connect(DB,timeout=15);return c
+    c=sqlite3.connect(DB,timeout=15);c.execute('PRAGMA foreign_keys=ON');return c
 
 def sql(c,query,args=()):
     return c.execute(query.replace('?', '%s') if DATABASE_URL else query,args)
@@ -87,6 +87,8 @@ def schema():
             sql(c,'CREATE INDEX IF NOT EXISTS veltrix_vk_communities_account ON veltrix_vk_communities(account_id)')
             sql(c,'CREATE TABLE IF NOT EXISTS veltrix_vk_inbox (event_key TEXT PRIMARY KEY, group_id TEXT NOT NULL REFERENCES veltrix_vk_communities(group_id) ON DELETE CASCADE, account_id TEXT NOT NULL, payload TEXT NOT NULL, created_at BIGINT NOT NULL)')
             sql(c,'CREATE INDEX IF NOT EXISTS veltrix_vk_inbox_group ON veltrix_vk_inbox(group_id,created_at)')
+            sql(c,'CREATE TABLE IF NOT EXISTS veltrix_vk_drafts (event_key TEXT PRIMARY KEY REFERENCES veltrix_vk_inbox(event_key) ON DELETE CASCADE, status TEXT NOT NULL, lease TEXT NOT NULL, lease_until BIGINT NOT NULL, attempts INTEGER NOT NULL, answer TEXT NOT NULL, updated_at BIGINT NOT NULL)')
+            sql(c,'CREATE INDEX IF NOT EXISTS veltrix_vk_drafts_status ON veltrix_vk_drafts(status,lease_until)')
             sql(c,'CREATE TABLE IF NOT EXISTS veltrix_vk_flows (flow_hash TEXT PRIMARY KEY, account_id TEXT NOT NULL, verifier TEXT NOT NULL, group_id TEXT NOT NULL, expires BIGINT NOT NULL, status TEXT NOT NULL, vk_uid TEXT NOT NULL)')
             sql(c,'CREATE TABLE IF NOT EXISTS veltrix_sessions (sid_hash TEXT PRIMARY KEY, account_id TEXT NOT NULL, expires BIGINT NOT NULL, owner_tag TEXT NOT NULL)')
             sql(c,'CREATE INDEX IF NOT EXISTS veltrix_sessions_account ON veltrix_sessions(account_id)')
@@ -903,11 +905,11 @@ def vk_multi_callback(data):
 # Bounded in-process jobs; use a durable worker before general production use.
 vk_reply_slots = threading.BoundedSemaphore(2)
 
-def vk_fast_answer(message, state):
+def vk_fast_answer(message, state, aid='owner', dialog='VK — тест'):
     normalized = message.strip().casefold().strip(' !?.')
     if normalized in ('здравствуйте', 'привет', 'добрый день', 'добрый вечер', 'доброе утро', 'ау'):
         return str(state.get('workspace', {}).get('greeting') or 'Здравствуйте! Чем могу помочь?')[:500], 'Быстрый ответ'
-    if os.getenv('GEMINI_API_KEY') and budget('gemini', 'owner', 86400, 20) and budget('gemini', 'global', 86400, 100):
+    if os.getenv('GEMINI_API_KEY') and budget('gemini', aid, 86400, 20) and budget('gemini', 'global', 86400, 100):
         try:
             model = os.getenv('GEMINI_MODEL', 'gemini-2.5-flash').removeprefix('models/')
             if not re.fullmatch(r'[A-Za-z0-9._-]+', model):
@@ -924,8 +926,8 @@ def vk_fast_answer(message, state):
             config = {'maxOutputTokens': 600}
             if model in ('gemini-2.5-flash', 'gemini-2.5-flash-lite'):
                 config['thinkingConfig'] = {'thinkingBudget': 0}
-            # Only the existing single-user pilot conversation is included.
-            history = [m for m in state.get('messages', []) if isinstance(m, dict) and m.get('dialog') == 'VK — тест'][-8:]
+            # Only the explicitly selected conversation is included.
+            history = [m for m in state.get('messages', []) if isinstance(m, dict) and m.get('dialog') == dialog][-8:]
             contents = []
             for item in history:
                 role = 'user' if item.get('direction') == 'in' else 'model'
@@ -978,6 +980,67 @@ def vk_fast_answer(message, state):
     if best and len(words & set(re.findall(r'\w{3,}', str(best.get('question', '')).casefold()))) >= 2 and best.get('answer'):
         return str(best['answer'])[:2000], 'База знаний'
     return 'Я на связи! Не совсем понял, что вы имеете в виду. Можете пояснить чуть подробнее?', 'Запасной ответ'
+
+# Draft-only queue worker. No VK send calls.
+def vk_draft_claim(at):
+    lease = secrets.token_hex(16)
+    with tx() as c:
+        sql(c, 'DELETE FROM veltrix_vk_inbox WHERE created_at<?', (at-7*86400,))
+        query = """SELECT i.event_key,i.group_id,i.account_id,i.payload
+                   FROM veltrix_vk_inbox i
+                   JOIN veltrix_vk_communities g ON g.group_id=i.group_id AND g.account_id=i.account_id
+                   LEFT JOIN veltrix_vk_drafts d ON d.event_key=i.event_key
+                   WHERE g.confirmed=1 AND (d.event_key IS NULL OR
+                     (d.status='working' AND d.lease_until<=? AND d.attempts<3))
+                   ORDER BY i.created_at,i.event_key LIMIT 1"""
+        if DATABASE_URL:
+            query += ' FOR UPDATE OF i SKIP LOCKED'
+        row = sql(c, query, (at,)).fetchone()
+        if not row:
+            return None
+        claimed = sql(c, """INSERT INTO veltrix_vk_drafts(event_key,status,lease,lease_until,attempts,answer,updated_at)
+                    VALUES (?,'working',?,?,1,'',?) ON CONFLICT(event_key) DO UPDATE SET
+                    lease=excluded.lease,lease_until=excluded.lease_until,attempts=veltrix_vk_drafts.attempts+1,updated_at=excluded.updated_at
+                    WHERE veltrix_vk_drafts.status='working' AND veltrix_vk_drafts.lease_until<=? AND veltrix_vk_drafts.attempts<3
+                    RETURNING event_key""", (row[0],lease,at+120,at,at)).fetchone()
+        if not claimed:
+            return None
+        return (*row,lease)
+
+def vk_draft_finish(event, lease, status, answer=''):
+    with tx() as c:
+        row=sql(c, """UPDATE veltrix_vk_drafts SET status=?,answer=?,lease='',lease_until=0,updated_at=?
+                    WHERE event_key=? AND lease=? AND status='working' RETURNING event_key""",
+                (status,answer,int(time.time()),event,lease)).fetchone()
+    return bool(row)
+
+def vk_draft_once(generator=None):
+    if os.getenv('VK_MULTI_DRAFTS_ENABLED') != '1' or not vk_multi_queue_enabled():
+        return 'disabled'
+    schema()
+    vault=vk_vault()
+    claimed=vk_draft_claim(int(time.time()))
+    if not claimed:
+        return 'empty'
+    event,group,aid,payload,lease=claimed
+    try:
+        msg=json.loads(vault.decrypt(payload.encode('ascii')))
+        with tx() as c:
+            row=sql(c,'SELECT data FROM veltrix_workspaces WHERE account_id=?',(aid,)).fetchone()
+        state=json.loads(row[0]) if row else initial()
+        if not any(f.get('key')=='answer' and f.get('enabled') for f in state.get('flows',[])):
+            vk_draft_finish(event,lease,'skipped')
+            return 'skipped'
+        # No client-editable transcript or other visitors in context.
+        isolated=dict(workspace=state.get('workspace',{}),knowledge=state.get('knowledge',[]),messages=[])
+        answer,mode=(generator or vk_fast_answer)(msg['text'],isolated,aid,'VK:'+group+':'+str(msg['peer_id']))
+        if not isinstance(answer,str) or not answer.strip():
+            raise ValueError('empty draft')
+        encrypted=vault.encrypt(json.dumps({'text':'VELTRIX: '+answer[:2000],'mode':mode},ensure_ascii=False).encode()).decode('ascii')
+        return 'drafted' if vk_draft_finish(event,lease,'ready',encrypted) else 'stale'
+    except Exception:
+        app.logger.warning('VK multi: draft processing failed')
+        return 'retry'
 
 def vk_brand_prefix():
     # Current pilot is owner-only. Entitlement is server-controlled, not client input.
