@@ -1220,6 +1220,33 @@ def vk_draft_finish(event, lease, status, answer=''):
                 (status,answer,int(time.time()),event,lease)).fetchone()
     return bool(row)
 
+# Reserved non-numeric identifiers cannot be enrolled or used by the VK API routes.
+VK_SMOKE_GROUP='__veltrix_smoke__'
+VK_SMOKE_ACCOUNT='__veltrix_smoke__'
+
+def vk_smoke_seed():
+    run_id=os.getenv('VK_MULTI_SMOKE_ID','')
+    schema()
+    if not run_id:
+        # Only reserved synthetic data is removed when the test is disabled.
+        with tx() as c:
+            sql(c,'DELETE FROM veltrix_vk_communities WHERE group_id=? AND account_id=? AND credentials=?',
+                (VK_SMOKE_GROUP,VK_SMOKE_ACCOUNT,'synthetic:no-token'))
+        return False
+    if not re.fullmatch(r'[0-9a-f]{32}',run_id) or not DATABASE_URL or not vk_multi_queue_enabled() or os.getenv('VK_MULTI_DRAFTS_ENABLED')!='1':
+        return False
+    at=int(time.time())
+    payload=vk_vault().encrypt(json.dumps({'peer_id':1,'message_id':1,'text':'Привет'},ensure_ascii=False).encode()).decode('ascii')
+    with tx() as c:
+        sql(c,'INSERT INTO veltrix_vk_communities(group_id,account_id,credentials,confirmed,created_at) VALUES (?,?,?,?,?) ON CONFLICT(group_id) DO NOTHING',
+            (VK_SMOKE_GROUP,VK_SMOKE_ACCOUNT,'synthetic:no-token',1,at))
+        row=sql(c,'SELECT account_id,credentials FROM veltrix_vk_communities WHERE group_id=? FOR UPDATE',(VK_SMOKE_GROUP,)).fetchone()
+        if not row or tuple(row)!=(VK_SMOKE_ACCOUNT,'synthetic:no-token'):
+            return False
+        sql(c,'INSERT INTO veltrix_vk_inbox(event_key,group_id,account_id,payload,created_at) VALUES (?,?,?,?,?) ON CONFLICT(event_key) DO NOTHING',
+            ('smoke:'+run_id,VK_SMOKE_GROUP,VK_SMOKE_ACCOUNT,payload,at))
+    return True
+
 def vk_draft_once(generator=None):
     if os.getenv('VK_MULTI_DRAFTS_ENABLED') != '1' or not vk_multi_queue_enabled():
         return 'disabled'
@@ -1231,15 +1258,21 @@ def vk_draft_once(generator=None):
     event,group,aid,payload,lease=claimed
     try:
         msg=json.loads(vault.decrypt(payload.encode('ascii')))
-        with tx() as c:
-            row=sql(c,'SELECT data FROM veltrix_workspaces WHERE account_id=?',(aid,)).fetchone()
-        state=json.loads(row[0]) if row else initial()
+        synthetic=(group==VK_SMOKE_GROUP and aid==VK_SMOKE_ACCOUNT)
+        if synthetic:
+            if msg!={'peer_id':1,'message_id':1,'text':'Привет'} or not re.fullmatch(r'smoke:[0-9a-f]{32}',event):
+                raise ValueError('invalid synthetic fixture')
+            state=initial()
+        else:
+            with tx() as c:
+                row=sql(c,'SELECT data FROM veltrix_workspaces WHERE account_id=?',(aid,)).fetchone()
+            state=json.loads(row[0]) if row else initial()
         if not any(f.get('key')=='answer' and f.get('enabled') for f in state.get('flows',[])):
             vk_draft_finish(event,lease,'skipped')
             return 'skipped'
         # No client-editable transcript or other visitors in context.
         isolated=dict(workspace=state.get('workspace',{}),knowledge=state.get('knowledge',[]),messages=[])
-        answer,mode=(generator or vk_fast_answer)(msg['text'],isolated,aid,'VK:'+group+':'+str(msg['peer_id']))
+        answer,mode=(vk_fast_answer if synthetic else (generator or vk_fast_answer))(msg['text'],isolated,aid,'VK:'+group+':'+str(msg['peer_id']))
         if not isinstance(answer,str) or not answer.strip():
             raise ValueError('empty draft')
         encrypted=vault.encrypt(json.dumps({'text':subscription_prefix(aid)+answer[:2000],'mode':mode},ensure_ascii=False).encode()).decode('ascii')
