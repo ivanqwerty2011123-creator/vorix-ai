@@ -37,3 +37,13 @@ class MigrationPreflightTests(unittest.TestCase):
     def test_arbitrary_probe_failure_not_logged(self):
         with patch.dict('os.environ',{'VELTRIX_TARGET_DATABASE_URL':'private-dsn'}),patch.object(m,'check',side_effect=m.ProbeFailure('secret')):
             self.assertEqual(m.configured_check(),'connection_or_validation_failed')
+
+    def test_compare_requires_maintenance(self):
+        with patch.dict('os.environ',{'VELTRIX_TARGET_DATABASE_URL':'fixture','VELTRIX_MIGRATION_COMPARE':'1','VELTRIX_MAINTENANCE_MODE':'0'}),patch.object(m,'check') as check:
+            self.assertEqual(m.configured_check(),'maintenance_required')
+            check.assert_not_called()
+
+    def test_compare_passes_explicit_flag(self):
+        with patch.dict('os.environ',{'VELTRIX_TARGET_DATABASE_URL':'fixture','DATABASE_URL':'source','VELTRIX_MIGRATION_COMPARE':'1','VELTRIX_MAINTENANCE_MODE':'1'}),patch.object(m,'check',return_value='rows_match') as check:
+            self.assertEqual(m.configured_check(),'rows_match')
+            check.assert_called_once_with('source','fixture',compare=True)

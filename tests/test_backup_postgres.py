@@ -14,7 +14,7 @@ from pathlib import Path
 from unittest.mock import patch
 from cryptography.fernet import Fernet
 import app as service
-from migration_preflight import TABLES, COLUMNS, CONSTRAINTS
+from migration_preflight import TABLES, COLUMNS, CONSTRAINTS, compare_rows
 
 CI_DSN='postgresql://veltrix:ci-only@127.0.0.1:5432/veltrix_test'
 CI_SOURCE_18='postgresql://veltrix:ci-only@127.0.0.1:5433/veltrix_test'
@@ -86,6 +86,7 @@ class BackupRehearsal(unittest.TestCase):
             self.assertGreater(archive.stat().st_size,0)
             subprocess.run(['pg_restore','--dbname',dst_name,'--data-only','--single-transaction','--exit-on-error','--no-owner','--no-privileges',str(archive)],env=env,check=True,timeout=60,capture_output=True)
         with psycopg.connect(src) as a,psycopg.connect(dst) as b:
+            self.assertEqual(compare_rows(a,b),'rows_match')
             self.assertEqual(a.execute(COLUMNS).fetchall(),b.execute(COLUMNS).fetchall())
             self.assertEqual(a.execute(CONSTRAINTS).fetchall(),b.execute(CONSTRAINTS).fetchall())
             for table in TABLES:
@@ -96,6 +97,12 @@ class BackupRehearsal(unittest.TestCase):
             restored=b.execute('SELECT payload FROM veltrix_vk_inbox WHERE event_key=%s',('fixture',)).fetchone()[0]
             self.assertEqual(vault.decrypt(restored.encode()),b'synthetic queued message')
             self.assertEqual(json.loads(b.execute('SELECT data FROM veltrix_workspaces WHERE account_id=%s',(aid,)).fetchone()[0]),synthetic_state)
+
+        # Prove one changed value is detected even if all row counts match.
+        with psycopg.connect(dst) as b:
+            b.execute('UPDATE veltrix_limits SET n=n+1')
+        with psycopg.connect(src) as a,psycopg.connect(dst) as b:
+            self.assertEqual(compare_rows(a,b),'row_mismatch')
 
     def drop_database(self,admin_dsn,name):
         import psycopg
