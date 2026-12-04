@@ -842,7 +842,7 @@ def vk_community_drafts():
         rows=sql(c, """SELECT i.payload,d.answer,i.created_at,i.event_key,d.status
             FROM veltrix_vk_inbox i JOIN veltrix_vk_drafts d ON i.event_key=d.event_key
             JOIN veltrix_vk_communities g ON g.group_id=i.group_id AND g.account_id=i.account_id
-            WHERE i.group_id=? AND i.account_id=? AND i.created_at>=? AND d.status IN ('ready','approved','rejected')
+            WHERE i.group_id=? AND i.account_id=? AND i.created_at>=? AND d.status IN ('ready','approved','rejected','sending','sent','uncertain','cancelled')
             ORDER BY i.created_at DESC,i.event_key DESC LIMIT 20""",(group,aid,int(time.time())-7*86400)).fetchall()
     if not rows:
         return jsonify(drafts=[])
@@ -887,6 +887,77 @@ def vk_draft_decision():
     if not row:
         return err('Черновик недоступен или уже обработан',409)
     return jsonify(ok=True,status=status,sent=False)
+
+def vk_delivery_enabled(aid,group):
+    # Closed owner pilot only; a separately configured private vault and explicit
+    # allowlist are required. No historical approvals are sent automatically.
+    return (aid=='owner' and os.getenv('VK_MULTI_DELIVERY_ENABLED')=='1'
+            and os.getenv('VK_MULTI_PRIVATE_VAULT_READY')=='1'
+            and group==os.getenv('VK_MULTI_DELIVERY_TEST_GROUP','')
+            and vk_multi_queue_enabled())
+
+@app.post('/api/vk/community/drafts/send')
+def vk_draft_send():
+    aid=account_id()
+    b=body()
+    group,event=b.get('group_id'),b.get('event_key')
+    if not isinstance(group,str) or not re.fullmatch(r'[1-9][0-9]{0,11}',group):
+        return err('Некорректный ID')
+    if not isinstance(event,str) or not re.fullmatch(r'vk:'+group+r':[1-9][0-9]{0,9}:[1-9][0-9]{0,18}',event):
+        return err('Некорректное сообщение')
+    if b.get('confirm') is not True or not vk_delivery_enabled(aid,group):
+        return err('Отправка пока отключена',403)
+    schema()
+    if not budget('vk_multi_delivery',group,60,5):
+        return err('Слишком много попыток',429)
+    at=int(time.time())
+    with tx() as c:
+        query="""SELECT i.payload,d.answer,g.credentials
+                 FROM veltrix_vk_inbox i JOIN veltrix_vk_drafts d ON i.event_key=d.event_key
+                 JOIN veltrix_vk_communities g ON g.group_id=i.group_id AND g.account_id=i.account_id
+                 WHERE i.event_key=? AND i.group_id=? AND i.account_id=? AND g.confirmed=1
+                 AND d.status='approved' AND i.created_at>=?"""
+        if DATABASE_URL:
+            query+=' FOR UPDATE OF d'
+        row=sql(c,query,(event,group,aid,at-86400)).fetchone()
+        if not row:
+            return err('Одобренный свежий ответ не найден',409)
+        try:
+            vault=vk_vault()
+            msg,reply,creds=[json.loads(vault.decrypt(v.encode('ascii'))) for v in row]
+            peer=msg['peer_id']
+            message=reply['text']
+            token=creds['token']
+            if type(peer) is not int or not 0<peer<2000000000 or str(peer)!=event.split(':')[2]:
+                raise ValueError('peer')
+            if not isinstance(message,str) or not message.strip() or len(message)>2050:
+                raise ValueError('message')
+            if not isinstance(token,str) or not token:
+                raise ValueError('token')
+        except Exception:
+            return err('Не удалось проверить данные ответа',503)
+        # Commit before the external call. A crash or uncertain outcome must never
+        # cause an automatic repeat. Only this endpoint can claim the approved row.
+        claim=sql(c,"UPDATE veltrix_vk_drafts SET status='sending',updated_at=? WHERE event_key=? AND status='approved' RETURNING event_key",(at,event)).fetchone()
+        if not claim:
+            return err('Ответ уже обработан',409)
+    outcome='uncertain'
+    try:
+        # Recheck enrollment and recipient immediately before delivery.
+        with tx() as c:
+            current=sql(c,'SELECT credentials FROM veltrix_vk_communities WHERE group_id=? AND account_id=? AND confirmed=1',(group,aid)).fetchone()
+        if current and current[0]==row[2] and vk_delivery_enabled(aid,group):
+            random_id=int(hashlib.sha256(event.encode()).hexdigest()[:8],16)%2147483647 or 1
+            result=vk_method(token,'messages.send',{'peer_id':peer,'message':message,'random_id':random_id})
+            if type(result) is int and result>0:
+                outcome='sent'
+        else:
+            outcome='cancelled'
+    except Exception:
+        app.logger.warning('VK multi: delivery outcome uncertain')
+    with tx() as c:
+        sql(c,"UPDATE veltrix_vk_drafts SET status=?,updated_at=? WHERE event_key=? AND status='sending'",(outcome,int(time.time()),event))
+    return jsonify(ok=outcome=='sent',status=outcome,sent=outcome=='sent')
 
 def vk_multi_queue_enabled():
     # Keep real message collection disabled until private vault setup and review.

@@ -253,5 +253,44 @@ class DraftDecisionTests(DraftReviewTests):
             service.sql(c,'UPDATE veltrix_vk_inbox SET created_at=1')
         self.assertEqual(self.decision('alpha','222','vk:222:15:42','approve').status_code,409)
 
+class DeliveryTests(DraftDecisionTests):
+    def send(self, aid='owner', confirm=True):
+        with patch.object(service,'auth',return_value=True),patch.object(service,'account_id',return_value=aid):
+            return service.app.test_client().post('/api/vk/community/drafts/send',json={'group_id':'222','event_key':'vk:222:15:42','confirm':confirm},headers={'X-Vorix-Request':'1'})
+
+    def test_delivery_off_by_default(self):
+        with patch.dict(os.environ,{'VK_MULTI_DELIVERY_ENABLED':'0'}),patch.object(service,'vk_method') as vk:
+            self.assertEqual(self.send().status_code,403)
+            vk.assert_not_called()
+
+    def prepare_delivery(self):
+        self.make_drafts()
+        credentials=Fernet(self.key).encrypt(json.dumps({'token':'test-only-token'}).encode()).decode()
+        with service.tx() as c:
+            service.sql(c,"UPDATE veltrix_vk_inbox SET account_id='owner' WHERE group_id='222'")
+            service.sql(c,"UPDATE veltrix_vk_communities SET account_id='owner',credentials=? WHERE group_id='222'",(credentials,))
+        self.assertEqual(self.decision('owner','222','vk:222:15:42','approve').status_code,200)
+        p=patch.dict(os.environ,{'VK_MULTI_DELIVERY_ENABLED':'1','VK_MULTI_PRIVATE_VAULT_READY':'1','VK_MULTI_DELIVERY_TEST_GROUP':'222','VK_MULTI_QUEUE_ENABLED':'1'})
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_explicit_delivery_once(self):
+        self.prepare_delivery()
+        with patch.object(service,'vk_method',return_value=123) as vk:
+            self.assertEqual(self.send(aid='beta').status_code,403)
+            self.assertEqual(self.send(confirm=False).status_code,403)
+            self.assertEqual(self.send().json['status'],'sent')
+            self.assertEqual(self.send().status_code,409)
+            vk.assert_called_once()
+            self.assertEqual(vk.call_args.args[1],'messages.send')
+            self.assertEqual(vk.call_args.args[2]['peer_id'],15)
+
+    def test_uncertain_delivery_no_retry(self):
+        self.prepare_delivery()
+        with patch.object(service,'vk_method',side_effect=TimeoutError('test timeout')) as vk:
+            self.assertEqual(self.send().json['status'],'uncertain')
+            self.assertEqual(self.send().status_code,409)
+            vk.assert_called_once()
+
 if __name__ == '__main__':
     unittest.main()
