@@ -762,7 +762,7 @@ def vk_fast_answer(message, state):
                 role = 'user' if item.get('direction') == 'in' else 'model'
                 value = str(item.get('text', ''))[:1000]
                 if role == 'model':
-                    value = value.removeprefix('VELTRIX AI (тест): ')
+                    value = value.removeprefix('VELTRIX AI (тест): ').removeprefix('VELTRIX: ')
                 if not value:
                     continue
                 if not contents and role == 'model':
@@ -810,6 +810,20 @@ def vk_fast_answer(message, state):
         return str(best['answer'])[:2000], 'База знаний'
     return 'Я на связи! Не совсем понял, что вы имеете в виду. Можете пояснить чуть подробнее?', 'Запасной ответ'
 
+def vk_brand_prefix():
+    # Current pilot is owner-only. Entitlement is server-controlled, not client input.
+    # Until a verified payment integration exists, an operator can set a UTC expiry
+    # in Render (ISO 8601, e.g. 2027-01-01T00:00:00Z). Missing/expired = free.
+    raw = os.getenv('VK_OWNER_PAID_UNTIL', '').strip()
+    if raw:
+        try:
+            expiry = datetime.fromisoformat(raw.replace('Z', '+00:00'))
+            if expiry.tzinfo is not None and expiry > datetime.now(timezone.utc):
+                return ''
+        except (ValueError, OverflowError):
+            pass
+    return 'VELTRIX: '
+
 def vk_pilot_reply(group, peer, event_key, message):
     try:
         # Only the owner workspace is used; no other tenant's data is read.
@@ -821,11 +835,12 @@ def vk_pilot_reply(group, peer, event_key, message):
         answer, answer_mode = vk_fast_answer(message, state)
         if not answer:
             return
+        final_text = vk_brand_prefix() + answer
         random_id = int(hashlib.sha256(event_key.encode()).hexdigest()[:8], 16) % 2147483647 or 1
         response = requests.post('https://api.vk.com/method/messages.send', data={
             'access_token': os.getenv('VK_GROUP_TOKEN', ''),
             'v': '5.199', 'peer_id': peer, 'random_id': random_id,
-            'message': 'VELTRIX AI (тест): ' + answer
+            'message': final_text
         }, timeout=10, allow_redirects=False)
         response.raise_for_status()
         result = response.json()
@@ -836,7 +851,7 @@ def vk_pilot_reply(group, peer, event_key, message):
         with lock, tx() as c:
             row = sql(c, 'SELECT data FROM veltrix_workspaces WHERE account_id=?', ('owner',)).fetchone()
             state = json.loads(row[0]) if row else initial()
-            for direction, content, mode in [('in', message, 'visitor'), ('out', 'VELTRIX AI (тест): ' + answer, answer_mode)]:
+            for direction, content, mode in [('in', message, 'visitor'), ('out', final_text, answer_mode)]:
                 state['messages'].append(dict(id=uuid.uuid4().hex, dialog='VK — тест', direction=direction, text=content, mode=mode, created_at=now()))
             state['messages'] = state['messages'][-500:]
             sql(c, 'INSERT INTO veltrix_workspaces(account_id,data) VALUES (?,?) ON CONFLICT(account_id) DO UPDATE SET data=excluded.data', ('owner', json.dumps(state, ensure_ascii=False)))
