@@ -1,4 +1,4 @@
-import os, re, json, sqlite3, secrets, time, hmac, threading, uuid, hashlib, base64
+import os, re, json, sqlite3, secrets, time, hmac, threading, uuid, hashlib, base64, math
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlencode
@@ -537,21 +537,40 @@ def flows(key):
 def records(collection,item=None):
     if collection not in ('leads','knowledge'):return err('Не найдено',404)
     with lock:
-        s=load();rows=s[collection];b=body();row=next((r for r in rows if str(r['id'])==item),None)
+        s=load();rows=s[collection]
+        row=next((r for r in rows if str(r['id'])==item),None)
         if item and row is None:return err('Запись не найдена',404)
-        if request.method=='DELETE':rows.remove(row)
+        if request.method=='DELETE':
+            rows.remove(row)
         else:
-            if row is None:
-                if len(rows)>=1000:return err('Достигнут лимит записей',400)
-                row=dict(id=uuid.uuid4().hex,created_at=now());rows.insert(0,row)
+            b=request.get_json(silent=True)
+            if not isinstance(b,dict):return err('Некорректные данные')
+            if row is None and len(rows)>=1000:return err('Достигнут лимит записей',400)
+            candidate=dict(row) if row is not None else dict(id=uuid.uuid4().hex,created_at=now())
             fields={'question':300,'answer':2500} if collection=='knowledge' else {'name':100,'company':100,'phone':100,'source':100,'note':1000}
-            for k,n in fields.items():row[k]=str(b.get(k,row.get(k,'')))[:n]
+            for k,n in fields.items():
+                value=b.get(k,candidate.get(k,''))
+                if not isinstance(value,str):return err('Некорректное текстовое поле')
+                candidate[k]=value.strip()[:n]
+            required=('question','answer') if collection=='knowledge' else ('name',)
+            if any(not candidate[k] for k in required):return err('Заполните обязательные поля')
             if collection=='leads':
-                status=b.get('status',row.get('status','new'));row['status']=status if status in ('new','contact','progress','won','lost') else 'new'
-                try:row['value']=max(0,min(100000000,float(b.get('value',row.get('value',0)))))
-                except (ValueError,TypeError):return err('Некорректная сумма')
+                status=b.get('status',candidate.get('status','new'))
+                if status not in ('new','contact','progress','won','lost'):return err('Некорректный статус')
+                candidate['status']=status
+                try:
+                    value=b.get('value',candidate.get('value',0))
+                    if isinstance(value,bool):raise ValueError()
+                    amount=float(value)
+                    if not math.isfinite(amount) or not 0<=amount<=100000000:raise ValueError()
+                    candidate['value']=round(amount,2)
+                except (ValueError,TypeError,OverflowError):return err('Некорректная сумма')
+            # Publish the candidate only after every field passes validation.
+            if row is None:rows.insert(0,candidate)
+            else:rows[rows.index(row)]=candidate
         store(s)
     return jsonify(ok=True)
+
 def fallback(message,s):
     words=set(re.findall(r'\w+',message.lower())); best=max(s['knowledge'],key=lambda r:len(words & set(re.findall(r'\w+',r['question'].lower()))),default=None)
     if best and words & set(re.findall(r'\w+',best['question'].lower())):return best['answer']

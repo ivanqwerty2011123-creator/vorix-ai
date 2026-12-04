@@ -19,6 +19,7 @@ jobs:
       - run: python -m unittest discover -s tests -p test_vk_multi.py -v
       - run: python -m unittest discover -s tests -p 'test_billing_*.py' -v
       - run: python -m unittest discover -s tests -p test_migration_preflight.py -v
+      - run: python -m unittest discover -s tests -p test_crm_validation.py -v
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
