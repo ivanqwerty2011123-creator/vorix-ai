@@ -120,5 +120,58 @@ class InboxTests(unittest.TestCase):
         with patch.object(service,'tx',side_effect=RuntimeError('test failure')):
             self.assertEqual(self.event('222','cred-a'),('Busy',503))
 
+class DraftTests(InboxTests):
+    def enable(self):
+        p=patch.dict(os.environ, {'VK_MULTI_DRAFTS_ENABLED':'1','VK_MULTI_QUEUE_ENABLED':'1'})
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_worker_disabled(self):
+        self.event('222','cred-a')
+        self.assertEqual(service.vk_draft_once(),'disabled')
+
+    def test_draft_isolation(self):
+        self.enable()
+        with service.tx() as c:
+            for aid in ['alpha','beta']:
+                state=service.initial()
+                state['knowledge']=[{'question':'business','answer':aid}]
+                state['messages']=[{'text':'secret transcript'}]
+                service.sql(c,'INSERT INTO veltrix_workspaces(account_id,data) VALUES (?,?)',(aid,json.dumps(state)))
+        self.event('222','cred-a','first')
+        self.event('333','cred-b','second')
+        seen=[]
+        def generate(message,state,aid,dialog):
+            self.assertEqual(state['knowledge'][0]['answer'],aid)
+            self.assertEqual(state['messages'],[])
+            seen.append((aid,dialog,message))
+            return aid,'test'
+        self.assertEqual(service.vk_draft_once(generate),'drafted')
+        self.assertEqual(service.vk_draft_once(generate),'drafted')
+        self.assertEqual(service.vk_draft_once(generate),'empty')
+        self.assertEqual(seen,[('alpha','VK:222:15','first'),('beta','VK:333:15','second')])
+        with service.tx() as c:
+            rows=service.sql(c,'SELECT answer FROM veltrix_vk_drafts ORDER BY event_key').fetchall()
+        self.assertEqual([json.loads(Fernet(self.key).decrypt(r[0].encode()))['text'] for r in rows],['VELTRIX: alpha','VELTRIX: beta'])
+
+    def test_lease_recovery_and_stale_finish(self):
+        self.event('222','cred-a')
+        at=int(__import__('time').time())
+        first=service.vk_draft_claim(at)
+        self.assertIsNone(service.vk_draft_claim(at+1))
+        second=service.vk_draft_claim(at+121)
+        self.assertNotEqual(first[-1],second[-1])
+        self.assertFalse(service.vk_draft_finish(first[0],first[-1],'ready','old'))
+        self.assertTrue(service.vk_draft_finish(second[0],second[-1],'ready','new'))
+
+    def test_expiry_removes_draft(self):
+        self.event('222','cred-a')
+        at=int(__import__('time').time())
+        first=service.vk_draft_claim(at)
+        service.vk_draft_finish(first[0],first[-1],'ready','test')
+        self.assertIsNone(service.vk_draft_claim(at+8*86400))
+        with service.tx() as c:
+            self.assertEqual(service.sql(c,'SELECT COUNT(*) FROM veltrix_vk_drafts').fetchone()[0],0)
+
 if __name__ == '__main__':
     unittest.main()
