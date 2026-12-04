@@ -504,5 +504,29 @@ class WorkerHealthTests(InboxTests):
             self.assertEqual(vk_worker.run(threading.Event(),once=True,process=Mock(return_value='drafted'),heartbeat=heartbeat),'drafted')
         self.assertEqual([x.args[0] for x in heartbeat.call_args_list],['running','running','stopped'])
 
+class ClosedBetaTests(unittest.TestCase):
+    def test_exact_pairs_and_no_public_bypass(self):
+        aid='a'*32
+        with patch.dict(os.environ,{'VK_PUBLIC_COMMUNITY_ENROLLMENT':'1','VK_CLOSED_BETA_ENABLED':'0','VK_CLOSED_BETA_PAIRS':aid+':222'}):
+            self.assertFalse(service.vk_enrollment_allowed(aid,'222'))
+            self.assertTrue(service.vk_enrollment_allowed('owner','222'))
+        with patch.dict(os.environ,{'VK_CLOSED_BETA_ENABLED':'1','VK_CLOSED_BETA_PAIRS':aid+':222'}):
+            self.assertTrue(service.vk_enrollment_allowed(aid,'222'))
+            self.assertFalse(service.vk_enrollment_allowed(aid,'333'))
+            self.assertFalse(service.vk_enrollment_allowed('b'*32,'222'))
+
+    def test_invalid_or_excess_pairs_fail_closed(self):
+        aid='a'*32
+        for raw in (aid+':222,invalid',','.join(aid+':'+str(i) for i in range(1,7)),''):
+            with patch.dict(os.environ,{'VK_CLOSED_BETA_ENABLED':'1','VK_CLOSED_BETA_PAIRS':raw}):
+                self.assertFalse(service.vk_enrollment_allowed(aid,'222'))
+
+    def test_external_account_rejected_before_provider_request(self):
+        aid='a'*32
+        with patch.object(service,'auth',return_value=True),patch.object(service,'account_id',return_value=aid),patch.dict(os.environ,{'VK_PUBLIC_COMMUNITY_ENROLLMENT':'1','VK_CLOSED_BETA_ENABLED':'1','VK_CLOSED_BETA_PAIRS':aid+':222'}),patch.object(service,'vk_method') as vk:
+            r=service.app.test_client().post('/api/vk/community/connect',json={'group_id':'333'},headers={'X-Vorix-Request':'1'})
+            self.assertEqual(r.status_code,403)
+            vk.assert_not_called()
+
 if __name__ == '__main__':
     unittest.main()
