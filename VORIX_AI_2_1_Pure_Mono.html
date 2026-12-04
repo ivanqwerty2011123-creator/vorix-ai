@@ -760,9 +760,25 @@ document.addEventListener('click',async evt=>{
   if(!result.drafts.length){panel.textContent='Пока нет черновиков.';return}
   for(const item of result.drafts){
    const entry=document.createElement('div');entry.className='notice';
-   const label=document.createElement('strong');label.textContent='Черновик — не отправлен';
+   const label=document.createElement('strong');label.textContent=({ready:'Черновик — не отправлен',approved:'Одобрен — не отправлен',rejected:'Отклонён'})[item.status]||'Черновик';
    const text=document.createElement('p');text.textContent='Вопрос: '+item.message+'\nОтвет: '+item.answer;
-   entry.append(label,text);panel.append(entry);
+   entry.append(label,text);
+   if(item.status==='ready'){
+    const controls=document.createElement('div');
+    for(const [action,title] of [['approve','Одобрить'],['reject','Отклонить']]){
+     const choice=document.createElement('button');choice.type='button';choice.className='btn btn-ghost';choice.textContent=title;
+     choice.addEventListener('click',async ()=>{
+      for(const x of controls.querySelectorAll('button'))x.disabled=true;
+      try{
+       const r=await api('/vk/community/drafts/decision','POST',{group_id:b.dataset.vkDrafts,event_key:item.event_key,action});
+       label.textContent=r.status==='approved'?'Одобрен — не отправлен':'Отклонён';
+       controls.remove();
+      }catch(ex){toast(ex.message,'error');for(const x of controls.querySelectorAll('button'))x.disabled=false}
+     });controls.append(choice);
+    }
+    entry.append(controls);
+   }
+   panel.append(entry);
   }
  }catch(ex){if(panel.isConnected)panel.textContent=ex.message}
  finally{b.disabled=false}
