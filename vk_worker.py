@@ -7,7 +7,7 @@ import threading
 import app as service
 
 def enabled():
-    return (bool(service.DATABASE_URL) and service.vk_multi_queue_enabled()
+    return (not service.maintenance_enabled() and bool(service.DATABASE_URL) and service.vk_multi_queue_enabled()
             and os.getenv('VK_MULTI_DRAFTS_ENABLED') == '1')
 
 def run(stop, once=False, process=None, heartbeat=None):
