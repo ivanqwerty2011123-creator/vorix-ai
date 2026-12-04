@@ -231,5 +231,27 @@ class DraftReviewTests(InboxTests):
             r=service.app.test_client().get('/api/vk/community/drafts?group_id=222')
             self.assertEqual(r.json,{'drafts':[]})
 
+class DraftDecisionTests(DraftReviewTests):
+    def decision(self, aid, group, event, action):
+        with patch.object(service,'auth',return_value=True),patch.object(service,'account_id',return_value=aid):
+            return service.app.test_client().post('/api/vk/community/drafts/decision',json={'group_id':group,'event_key':event,'action':action},headers={'X-Vorix-Request':'1'})
+
+    def test_decision_isolated_and_not_sent(self):
+        self.make_drafts()
+        with patch.object(service,'vk_method') as vk:
+            self.assertEqual(self.decision('alpha','333','vk:333:15:42','approve').status_code,409)
+            result=self.decision('alpha','222','vk:222:15:42','approve')
+            self.assertEqual(result.status_code,200)
+            self.assertEqual(result.json,{'ok':True,'status':'approved','sent':False})
+            self.assertEqual(self.decision('alpha','222','vk:222:15:42','approve').status_code,409)
+            self.assertEqual(self.decision('beta','333','vk:333:15:42','reject').json['status'],'rejected')
+            vk.assert_not_called()
+
+    def test_decision_expired(self):
+        self.make_drafts()
+        with service.tx() as c:
+            service.sql(c,'UPDATE veltrix_vk_inbox SET created_at=1')
+        self.assertEqual(self.decision('alpha','222','vk:222:15:42','approve').status_code,409)
+
 if __name__ == '__main__':
     unittest.main()
