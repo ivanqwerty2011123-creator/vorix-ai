@@ -757,6 +757,9 @@ def vk_method(token, method, params):
 @app.post('/api/vk/community/connect')
 def vk_community_connect():
     aid = account_id()
+    # Keep enrollment closed to external accounts until a private vault key is installed.
+    if aid != 'owner' and os.getenv('VK_PUBLIC_COMMUNITY_ENROLLMENT') != '1':
+        return err('Подключение сообществ пока доступно в закрытом тестировании', 403)
     if not DATABASE_URL:
         return err('Требуется PostgreSQL', 503)
     if not budget('vk_connect', aid, 60, 3):
