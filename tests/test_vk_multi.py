@@ -423,5 +423,33 @@ class SandboxOrderTests(InboxTests):
             self.assertEqual(self.api(payload=payload).status_code,403)
         self.assertEqual(self.api().json['orders'],[])
 
+class SandboxCheckoutTests(SandboxOrderTests):
+    def checkout(self,path='checkout',aid='owner'):
+        with patch.object(service,'auth',return_value=True),patch.object(service,'account_id',return_value=aid):
+            return service.app.test_client().post('/api/billing/sandbox/'+path,json={'order_id':self.order_id,'confirm_test':True},headers={'X-Vorix-Request':'1'})
+
+    def test_create_and_verify_without_entitlement(self):
+        self.api(payload={'order_id':self.order_id,'confirm_test':True})
+        provider=Mock()
+        provider.create.return_value={'id':'12345678-1234-4234-8234-123456789abc'}
+        provider.verify.return_value=True
+        with patch.object(service,'sandbox_provider',return_value=provider):
+            self.assertEqual(self.checkout(aid='alpha').status_code,403)
+            self.assertEqual(self.checkout().status_code,200)
+            self.assertEqual(self.checkout().status_code,409)
+            provider.create.assert_called_once()
+            self.assertTrue(self.checkout('verify').json['verified'])
+            self.assertTrue(self.checkout('verify').json['verified'])
+        self.assertEqual(service.subscription_for('owner')['plan'],'free')
+
+    def test_uncertain_never_retried(self):
+        self.api(payload={'order_id':self.order_id,'confirm_test':True})
+        provider=Mock()
+        provider.create.side_effect=TimeoutError('test')
+        with patch.object(service,'sandbox_provider',return_value=provider):
+            self.assertEqual(self.checkout().status_code,502)
+            self.assertEqual(self.checkout().status_code,409)
+            provider.create.assert_called_once()
+
 if __name__ == '__main__':
     unittest.main()
