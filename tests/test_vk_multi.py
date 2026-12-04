@@ -341,7 +341,7 @@ class SubscriptionTests(InboxTests):
         self.assertEqual(client.get('/api/subscription').status_code,401)
         with patch.object(service,'auth',return_value=True),patch.object(service,'account_id',return_value='alpha'):
             self.assertEqual(client.get('/api/subscription').json['plan'],'free')
-            self.assertEqual(client.post('/api/subscription',json={'plan':'pro'},headers={'X-Vorix-Request':'1'}).status_code,405)
+            self.assertEqual(client.post('/api/subscription',json={'plan':'pro'},headers={'X-Vorix-Request':'1'}).status_code,404)
             self.assertEqual(client.get('/api/subscription').json['plan'],'free')
 
 if __name__ == '__main__':
