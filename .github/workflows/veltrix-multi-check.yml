@@ -30,6 +30,7 @@ jobs:
       - run: node tests/test_crm_localization.cjs
       - run: node tests/test_workspace_localization.cjs
       - run: node tests/test_dashboard_localization.cjs
+      - run: node tests/test_vk_localization.cjs
   postgres-integration:
     runs-on: ubuntu-latest
     services:
