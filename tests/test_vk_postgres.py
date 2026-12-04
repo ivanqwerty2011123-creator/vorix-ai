@@ -130,3 +130,23 @@ class PostgreSQLFlow(unittest.TestCase):
             with service.tx() as c:
                 self.assertEqual(service.sql(c,'SELECT COUNT(*) FROM veltrix_sandbox_payments').fetchone()[0],1)
                 self.assertEqual(service.sql(c,'SELECT COUNT(*) FROM veltrix_sandbox_confirmation').fetchone()[0],0)
+
+    def test_synthetic_smoke_fixture(self):
+        run_id='a'*32
+        with patch.dict(os.environ,{'VK_MULTI_SMOKE_ID':run_id}):
+            self.assertTrue(service.vk_smoke_seed())
+            self.assertTrue(service.vk_smoke_seed())
+        self.assertEqual(service.vk_draft_once(),'drafted')
+        self.assertEqual(service.vk_draft_once(),'empty')
+        with service.tx() as c:
+            rows=service.sql(c,'SELECT event_key,status,answer FROM veltrix_vk_drafts').fetchall()
+            self.assertEqual(len(rows),1)
+            event,status,answer=rows[0]
+            self.assertEqual(event,'smoke:'+run_id)
+            self.assertEqual(status,'ready')
+            self.assertEqual(json.loads(service.vk_vault().decrypt(answer.encode()))['text'],'VELTRIX: Здравствуйте! Чем могу помочь?')
+        with patch.dict(os.environ,{'VK_MULTI_SMOKE_ID':''}):
+            self.assertFalse(service.vk_smoke_seed())
+        with service.tx() as c:
+            self.assertEqual(service.sql(c,'SELECT COUNT(*) FROM veltrix_vk_inbox').fetchone()[0],0)
+            self.assertEqual(service.sql(c,'SELECT COUNT(*) FROM veltrix_vk_drafts').fetchone()[0],0)

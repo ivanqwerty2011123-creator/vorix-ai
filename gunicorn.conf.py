@@ -17,6 +17,14 @@ def post_worker_init(worker):
     except Exception:
         worker.log.error('Veltrix: PostgreSQL schema initialization failed')
         raise RuntimeError('Veltrix database not ready') from None
+    # Smoke fixture is opt-in and does not contain customer data or a VK token.
+    import os
+    if os.getenv('VK_MULTI_SMOKE_ID') is not None:
+        try:
+            if service.vk_smoke_seed():
+                worker.log.info('Veltrix: synthetic draft fixture queued')
+        except Exception:
+            worker.log.warning('Veltrix: synthetic draft fixture could not be queued')
     start_embedded_worker(worker)
 
 def start_embedded_worker(worker):
