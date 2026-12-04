@@ -526,6 +526,28 @@ def state():
         active=sql(c,'SELECT COUNT(*) FROM veltrix_sessions WHERE account_id=? AND expires>?',(uid,int(time.time()))).fetchone()[0]
         recovery_count=sql(c,'SELECT COUNT(*) FROM veltrix_recovery_codes WHERE account_id=?',(uid,)).fetchone()[0] if uid!='owner' else 0
     s.update(recovery_available=recovery_enabled() and uid!='owner',recovery_count=recovery_count,email=email,ai_connected=bool(os.getenv('GEMINI_API_KEY')),identity_mail=email_enabled(),email_verified=verified,owner_account=uid=='owner',active_sessions=active,subscription=subscription_for(uid),sandbox_billing=sandbox_order_access(uid));return jsonify(s)
+def workspace_export(snapshot):
+    # Explicit field allowlists keep account/session/credential metadata out.
+    fields={
+        'leads':('id','name','company','phone','source','status','value','note','created_at'),
+        'knowledge':('id','question','answer','created_at'),
+        'messages':('id','dialog','direction','text','mode','created_at'),
+        'flows':('key','enabled'),
+    }
+    result={'workspace':{k:snapshot['workspace'][k] for k in ('name','agent','tone','greeting') if k in snapshot['workspace']}}
+    for section,keys in fields.items():
+        result[section]=[{k:row[k] for k in keys if k in row} for row in snapshot[section] if isinstance(row,dict)]
+    return dict(format='VELTRIX_WORKSPACE_EXPORT_V1',saved_at=datetime.now(timezone.utc).isoformat(),data=result)
+
+@app.post('/api/workspace/export')
+def export_workspace():
+    if body().get('confirmed') is not True:return err('Требуется подтверждение')
+    if not budget('workspace_export',account_id(),3600,10):return err('Слишком много запросов. Повторите позже.',429)
+    with lock:pack=workspace_export(load())
+    response=jsonify(pack)
+    response.headers['Content-Disposition']='attachment; filename="veltrix-workspace.json"'
+    return response
+
 @app.patch('/api/settings')
 def settings():
     if not budget('workspace_write',account_id(),60,60):return err('Слишком много запросов. Повторите позже.',429)
