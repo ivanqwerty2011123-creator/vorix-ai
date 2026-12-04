@@ -2,6 +2,7 @@
 import json
 import os
 import unittest
+import tempfile
 from contextlib import contextmanager
 from unittest.mock import patch, Mock
 from cryptography.fernet import Fernet
@@ -72,6 +73,52 @@ class CommunityTests(unittest.TestCase):
         row.fetchone.return_value = None
         with patch.object(service, 'DATABASE_URL', 'test-only'), patch.object(service, 'schema'), patch.object(service, 'tx', tx), patch.object(service, 'sql', return_value=row):
             self.assertEqual(self.post(group_id=333, type='confirmation', secret='second-secret').status_code, 403)
+
+class InboxTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.key = Fernet.generate_key()
+        for p in (patch.object(service, 'DATABASE_URL', ''), patch.object(service, 'DB', self.temp.name+'/test.sqlite3'), patch.object(service, 'schema_ready', False), patch.dict(os.environ, {'VK_COMMUNITY_ENCRYPTION_KEY':self.key.decode(),'VK_MULTI_QUEUE_ENABLED':'0'})):
+            p.start()
+            self.addCleanup(p.stop)
+        service.schema()
+        with service.tx() as c:
+            for group, aid, creds, confirmed in [('222','alpha','cred-a',1),('333','beta','cred-b',1),('444','gamma','cred-c',0)]:
+                service.sql(c,'INSERT INTO veltrix_vk_communities(group_id,account_id,credentials,confirmed,created_at) VALUES (?,?,?,?,?)',(group,aid,creds,confirmed,1))
+
+    def event(self, group, creds, text='private message', mid=42, **fields):
+        msg = dict(peer_id=15, from_id=15, conversation_message_id=mid, text=text)
+        msg.update(fields)
+        return service.vk_queue_message({'type':'message_new','object':{'message':msg}},group,creds)
+
+    def rows(self):
+        with service.tx() as c:
+            return service.sql(c,'SELECT group_id,account_id,payload FROM veltrix_vk_inbox ORDER BY group_id').fetchall()
+
+    def test_collection_disabled_default(self):
+        self.assertFalse(service.vk_multi_queue_enabled())
+
+    def test_duplicate_and_tenant_isolation(self):
+        self.assertEqual(self.event('222','cred-a','alpha confidential'),('ok',200))
+        self.assertEqual(self.event('222','cred-a','duplicate'),('ok',200))
+        self.assertEqual(self.event('333','cred-b','beta confidential'),('ok',200))
+        rows = self.rows()
+        self.assertEqual([(r[0],r[1]) for r in rows],[('222','alpha'),('333','beta')])
+        self.assertNotIn('confidential',rows[0][2])
+        self.assertEqual(json.loads(Fernet(self.key).decrypt(rows[0][2].encode()))['text'],'alpha confidential')
+        self.assertEqual(json.loads(Fernet(self.key).decrypt(rows[1][2].encode()))['text'],'beta confidential')
+
+    def test_stale_credentials_and_unconfirmed_and_outgoing(self):
+        self.event('222','cred-b')
+        self.event('444','cred-c')
+        self.event('222','cred-a',out=1)
+        self.event('222','cred-a',from_id=99)
+        self.assertEqual(self.rows(),[])
+
+    def test_database_failure_not_acknowledged(self):
+        with patch.object(service,'tx',side_effect=RuntimeError('test failure')):
+            self.assertEqual(self.event('222','cred-a'),('Busy',503))
 
 if __name__ == '__main__':
     unittest.main()

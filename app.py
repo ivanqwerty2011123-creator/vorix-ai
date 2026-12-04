@@ -85,6 +85,8 @@ def schema():
             sql(c,'CREATE TABLE IF NOT EXISTS veltrix_vk_links (account_id TEXT PRIMARY KEY, vk_uid TEXT NOT NULL, group_id TEXT NOT NULL)')
             sql(c,'CREATE TABLE IF NOT EXISTS veltrix_vk_communities (group_id TEXT PRIMARY KEY, account_id TEXT NOT NULL, credentials TEXT NOT NULL, confirmed INTEGER NOT NULL, created_at BIGINT NOT NULL)')
             sql(c,'CREATE INDEX IF NOT EXISTS veltrix_vk_communities_account ON veltrix_vk_communities(account_id)')
+            sql(c,'CREATE TABLE IF NOT EXISTS veltrix_vk_inbox (event_key TEXT PRIMARY KEY, group_id TEXT NOT NULL REFERENCES veltrix_vk_communities(group_id) ON DELETE CASCADE, account_id TEXT NOT NULL, payload TEXT NOT NULL, created_at BIGINT NOT NULL)')
+            sql(c,'CREATE INDEX IF NOT EXISTS veltrix_vk_inbox_group ON veltrix_vk_inbox(group_id,created_at)')
             sql(c,'CREATE TABLE IF NOT EXISTS veltrix_vk_flows (flow_hash TEXT PRIMARY KEY, account_id TEXT NOT NULL, verifier TEXT NOT NULL, group_id TEXT NOT NULL, expires BIGINT NOT NULL, status TEXT NOT NULL, vk_uid TEXT NOT NULL)')
             sql(c,'CREATE TABLE IF NOT EXISTS veltrix_sessions (sid_hash TEXT PRIMARY KEY, account_id TEXT NOT NULL, expires BIGINT NOT NULL, owner_tag TEXT NOT NULL)')
             sql(c,'CREATE INDEX IF NOT EXISTS veltrix_sessions_account ON veltrix_sessions(account_id)')
@@ -614,7 +616,8 @@ def vk_status():
         feedback=feedback or 'Привязка не завершена. Начните заново.'
     with tx() as c:
         communities = sql(c, 'SELECT group_id, confirmed FROM veltrix_vk_communities WHERE account_id=? ORDER BY created_at', (aid,)).fetchall()
-    return jsonify(communities=[dict(group_id=x[0], confirmed=bool(x[1]), autoreply=False) for x in communities], connected=False,configured=vk_enabled(),oauth_enabled=vk_enabled(),
+        counts = dict(sql(c, 'SELECT group_id, COUNT(*) FROM veltrix_vk_inbox WHERE account_id=? GROUP BY group_id', (aid,)).fetchall())
+    return jsonify(communities=[dict(group_id=x[0], confirmed=bool(x[1]), autoreply=False, queued=counts.get(x[0], 0)) for x in communities], connected=False,configured=vk_enabled(),oauth_enabled=vk_enabled(),
         identity_linked=bool(identity),vk_user_id=identity[0] if identity else None,
         group_id=identity[1] if identity else (pending[2] if pending else None),messages=[],contacts=[],
         pending_status=status,pending_vk_user_id=candidate,oauth_feedback=feedback)
@@ -710,6 +713,7 @@ def vk_disconnect():
     schema();aid=account_id()
     with lock,tx() as c:
         sql(c,'DELETE FROM veltrix_vk_links WHERE account_id=?',(aid,))
+        sql(c,'DELETE FROM veltrix_vk_inbox WHERE account_id=?',(aid,))
         sql(c,'DELETE FROM veltrix_vk_communities WHERE account_id=?',(aid,))
         sql(c,'DELETE FROM veltrix_vk_flows WHERE account_id=?',(aid,))
     for key in ('vk_pending','vk_identity','vk_feedback','vk_flow'):session.pop(key,None)
@@ -817,8 +821,54 @@ def vk_community_remove():
         return err('Некорректный ID')
     schema()
     with lock, tx() as c:
+        sql(c, 'DELETE FROM veltrix_vk_inbox WHERE group_id=? AND account_id=?', (group, aid))
         sql(c, 'DELETE FROM veltrix_vk_communities WHERE group_id=? AND account_id=?', (group, aid))
     return jsonify(ok=True)
+
+def vk_multi_queue_enabled():
+    # Keep real message collection disabled until private vault setup and review.
+    return os.getenv('VK_MULTI_QUEUE_ENABLED') == '1'
+
+def vk_queue_message(data, group, credentials):
+    if data.get('type') != 'message_new':
+        return 'ok', 200
+    obj = data.get('object')
+    msg = obj.get('message') if isinstance(obj, dict) else None
+    if not isinstance(msg, dict) or msg.get('out', 0) != 0:
+        return 'ok', 200
+    peer, mid = msg.get('peer_id'), msg.get('conversation_message_id') or msg.get('id')
+    message = msg.get('text')
+    if type(peer) is not int or not 0 < peer < 2000000000 or msg.get('from_id') != peer:
+        return 'ok', 200
+    if type(mid) is not int or mid <= 0 or mid > 9223372036854775807:
+        return 'ok', 200
+    if not isinstance(message, str) or not message.strip() or len(message.strip()) > 4000:
+        return 'ok', 200
+    event_key = 'vk:' + group + ':' + str(peer) + ':' + str(mid)
+    try:
+        # Store only minimum text-message data, encrypted; no message body in logs.
+        payload = vk_vault().encrypt(json.dumps({'peer_id': peer, 'message_id': mid, 'text': message.strip()}, ensure_ascii=False).encode()).decode('ascii')
+        with tx() as c:
+            # Lock the matching enrollment, preventing concurrent disconnect/reconnect
+            # from assigning this event to a different tenant.
+            query = 'SELECT account_id,confirmed FROM veltrix_vk_communities WHERE group_id=? AND credentials=?'
+            if DATABASE_URL:
+                query += ' FOR UPDATE'
+            row = sql(c, query, (group, credentials)).fetchone()
+            if not row or not row[1]:
+                return 'ok', 200
+            aid = row[0]
+            if sql(c, 'SELECT event_key FROM veltrix_vk_inbox WHERE event_key=?', (event_key,)).fetchone():
+                return 'ok', 200
+            # Bounded queue until a durable processing worker is available.
+            if sql(c, 'SELECT COUNT(*) FROM veltrix_vk_inbox WHERE group_id=?', (group,)).fetchone()[0] >= 1000:
+                return 'Busy', 503
+            sql(c, 'INSERT INTO veltrix_vk_inbox(event_key,group_id,account_id,payload,created_at) VALUES (?,?,?,?,?) ON CONFLICT(event_key) DO NOTHING',
+                (event_key, group, aid, payload, int(time.time())))
+        return 'ok', 200
+    except Exception:
+        app.logger.warning('VK multi: inbox write failed')
+        return 'Busy', 503
 
 def vk_multi_callback(data):
     group = str(data.get('group_id', ''))
@@ -843,7 +893,10 @@ def vk_multi_callback(data):
         with tx() as c:
             sql(c, 'UPDATE veltrix_vk_communities SET confirmed=1 WHERE group_id=? AND credentials=?', (group, row[0]))
         return creds['confirmation'], 200, {'Content-Type': 'text/plain; charset=utf-8'}
-    # No message content is persisted and no replies are sent during onboarding.
+    if vk_multi_queue_enabled():
+        result, status = vk_queue_message(data, group, row[0])
+        return result, status, {'Content-Type': 'text/plain; charset=utf-8'}
+    # Default: do not collect messages or send replies during onboarding.
     return 'ok', 200, {'Content-Type': 'text/plain; charset=utf-8'}
 
 # VK pilot: a single server-configured community, owned by the owner workspace.
