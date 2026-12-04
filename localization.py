@@ -3,6 +3,7 @@ import re
 
 EN = {
     "Forbidden": "Forbidden",
+    "Сервис временно на обслуживании. Попробуйте позже.": "The service is temporarily under maintenance. Please try again later.",
     "Not found": "Not found",
     "Недопустимый запрос": "Invalid request",
     "Войдите в кабинет": "Sign in to your workspace",
