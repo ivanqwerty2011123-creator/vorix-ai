@@ -18,6 +18,42 @@ count(*) FILTER (WHERE has_table_privilege('anon', c.oid, 'SELECT,INSERT,UPDATE,
 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
 WHERE n.nspname='public' AND c.relkind='r' AND c.relname LIKE 'veltrix_%'"""
 
+# Every application table has a text primary key (some are composite).
+# Explicit bytewise sorting is independent of database default collation.
+PRIMARY_KEYS = {
+    'veltrix_users':('id',), 'veltrix_workspaces':('account_id',),
+    'veltrix_limits':('bucket',), 'veltrix_subscriptions':('account_id',),
+    'veltrix_sandbox_orders':('order_id',), 'veltrix_sandbox_payments':('order_id',),
+    'veltrix_sandbox_confirmation':('order_id',), 'veltrix_subscription_audit':('id',),
+    'veltrix_vk_pilot_events':('event_key',), 'veltrix_vk_links':('account_id',),
+    'veltrix_vk_communities':('group_id',), 'veltrix_vk_inbox':('event_key',),
+    'veltrix_vk_drafts':('event_key',), 'veltrix_worker_health':('name',),
+    'veltrix_vk_flows':('flow_hash',), 'veltrix_sessions':('sid_hash',),
+    'veltrix_verified_emails':('account_id',), 'veltrix_email_codes':('purpose','email'),
+    'veltrix_oauth_identities':('provider','subject'), 'veltrix_yandex_flows':('state_hash',),
+    'veltrix_recovery_codes':('account_id','digest'),
+}
+
+def compare_rows(src,dst):
+    """Compare complete rows without returning any row or identifying key."""
+    from psycopg import sql
+    if set(PRIMARY_KEYS)!=set(TABLES):
+        return 'schema_mismatch'
+    for table in TABLES:
+        order=sql.SQL(', ').join(sql.SQL('{} COLLATE "C"').format(sql.Identifier(k)) for k in PRIMARY_KEYS[table])
+        query=sql.SQL('SELECT * FROM public.{} ORDER BY {}').format(sql.Identifier(table),order)
+        with src.cursor(name='veltrix_verify_source') as a, dst.cursor(name='veltrix_verify_target') as b:
+            a.execute(query)
+            b.execute(query)
+            while True:
+                left=a.fetchmany(100)
+                right=b.fetchmany(100)
+                if left!=right:
+                    return 'row_mismatch'
+                if not left:
+                    break
+    return 'rows_match'
+
 def validate_target(dsn, source):
     if not dsn or dsn==source:
         raise ValueError('missing or identical target')
@@ -57,7 +93,7 @@ def open_probe(connector, label, dsn, **kwargs):
     except Exception as error:
         raise ProbeFailure(label+'_connect_'+connection_category(error)) from None
 
-def check(source, target, connector=None):
+def check(source, target, connector=None, compare=False):
     validate_target(target,source)
     if connector is None:
         import psycopg
@@ -74,9 +110,13 @@ def check(source, target, connector=None):
             return 'constraint_mismatch'
         if tuple(dst.execute(PRIVATE).fetchone())!=(len(TABLES),len(TABLES),0):
             return 'permissions_mismatch'
-        for table in TABLES:
-            if dst.execute(sql.SQL('SELECT 1 FROM public.{} LIMIT 1').format(sql.Identifier(table))).fetchone():
-                return 'target_not_empty'
+        if compare:
+            result=compare_rows(src,dst)
+            if result!='rows_match':return result
+        else:
+            for table in TABLES:
+                if dst.execute(sql.SQL('SELECT 1 FROM public.{} LIMIT 1').format(sql.Identifier(table))).fetchone():
+                    return 'target_not_empty'
         # Prove a session advisory lock survives a transaction boundary.
         # Only a reserved preflight lock; no persistent changes.
         lock_id=748123091
@@ -88,14 +128,17 @@ def check(source, target, connector=None):
                 return 'session_lock_failed'
         finally:
             dst.rollback()
-        return 'ready'
+        return 'rows_match' if compare else 'ready'
 
 def configured_check():
     target=os.getenv('VELTRIX_TARGET_DATABASE_URL','').strip()
     if not target:
         return 'not_configured'
     try:
-        return check(os.getenv('DATABASE_URL','').strip(),target)
+        compare=os.getenv('VELTRIX_MIGRATION_COMPARE')=='1'
+        if compare and os.getenv('VELTRIX_MAINTENANCE_MODE')!='1':
+            return 'maintenance_required'
+        return check(os.getenv('DATABASE_URL','').strip(),target,compare=compare)
     except ProbeFailure as error:
         code=str(error)
         allowed={label+'_connect_'+category for label in ('source','target') for category in ('tls','auth','dns','network','other')}
