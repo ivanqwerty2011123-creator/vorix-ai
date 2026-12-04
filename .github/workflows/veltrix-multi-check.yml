@@ -56,7 +56,7 @@ jobs:
         with:
           python-version: '3.12'
       - run: pip install -r requirements.txt
-      - run: python -m unittest discover -s tests -p test_vk_postgres.py -v
+      - run: python -m unittest discover -s tests -p 'test_*_postgres.py' -v
         env:
           VELTRIX_PG_E2E: '1'
           DATABASE_URL: postgresql://veltrix:ci-only@127.0.0.1:5432/veltrix_test
