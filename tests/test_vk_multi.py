@@ -324,5 +324,25 @@ class LaunchSafetyTests(unittest.TestCase):
             self.assertTrue(service.vk_private_vault_ready())
             self.assertTrue(service.vk_multi_queue_enabled())
 
+class SubscriptionTests(InboxTests):
+    def test_isolated_paid_entitlement(self):
+        at=int(__import__('time').time())
+        with service.tx() as c:
+            service.sql(c,'INSERT INTO veltrix_subscriptions(account_id,plan,expires_at,updated_at) VALUES (?,?,?,?)',('alpha','pro',at+3600,at))
+        self.assertEqual(service.subscription_for('alpha',at)['plan'],'pro')
+        self.assertFalse(service.subscription_for('alpha',at)['branded_replies'])
+        self.assertTrue(service.subscription_for('beta',at)['branded_replies'])
+        self.assertTrue(service.subscription_for('alpha',at+3600)['branded_replies'])
+        self.assertEqual(service.subscription_prefix('alpha'),'')
+        self.assertEqual(service.subscription_prefix('beta'),'VELTRIX: ')
+
+    def test_subscription_read_only_and_authenticated(self):
+        client=service.app.test_client()
+        self.assertEqual(client.get('/api/subscription').status_code,401)
+        with patch.object(service,'auth',return_value=True),patch.object(service,'account_id',return_value='alpha'):
+            self.assertEqual(client.get('/api/subscription').json['plan'],'free')
+            self.assertEqual(client.post('/api/subscription',json={'plan':'pro'},headers={'X-Vorix-Request':'1'}).status_code,405)
+            self.assertEqual(client.get('/api/subscription').json['plan'],'free')
+
 if __name__ == '__main__':
     unittest.main()
