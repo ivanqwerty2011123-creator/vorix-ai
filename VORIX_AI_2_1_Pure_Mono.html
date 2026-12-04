@@ -760,7 +760,7 @@ document.addEventListener('click',async evt=>{
   if(!result.drafts.length){panel.textContent='Пока нет черновиков.';return}
   for(const item of result.drafts){
    const entry=document.createElement('div');entry.className='notice';
-   const label=document.createElement('strong');label.textContent=({ready:'Черновик — не отправлен',approved:'Одобрен — не отправлен',rejected:'Отклонён'})[item.status]||'Черновик';
+   const label=document.createElement('strong');label.textContent=({ready:'Черновик — не отправлен',approved:'Одобрен — не отправлен',rejected:'Отклонён',sending:'Доставка не подтверждена — проверьте ВК',sent:'Отправлен',uncertain:'Результат неизвестен — проверьте ВК',cancelled:'Отправка отменена'})[item.status]||'Черновик';
    const text=document.createElement('p');text.textContent='Вопрос: '+item.message+'\nОтвет: '+item.answer;
    entry.append(label,text);
    if(item.status==='ready'){
@@ -777,6 +777,21 @@ document.addEventListener('click',async evt=>{
      });controls.append(choice);
     }
     entry.append(controls);
+   }
+   if(item.status==='approved'){
+    const send=document.createElement('button');send.type='button';send.className='btn btn-primary';send.textContent=item.can_send?'Отправить в ВК':'Отправка пока отключена';send.disabled=!item.can_send;
+    send.addEventListener('click',async ()=>{
+     if(!confirm('Отправить именно этот одобренный ответ получателю в ВКонтакте?'))return;
+     send.disabled=true;
+     try{
+      const r=await api('/vk/community/drafts/send','POST',{group_id:b.dataset.vkDrafts,event_key:item.event_key,confirm:true});
+      label.textContent=r.sent===true&&r.status==='sent'?'Отправлен':r.status==='cancelled'?'Отправка отменена':'Результат неизвестен — проверьте ВК';
+      send.remove();
+     }catch(ex){
+      label.textContent='Статус доставки не подтверждён. Обновите список и проверьте ВК.';
+      toast(ex.message,'error');send.remove();
+     }
+    });entry.append(send);
    }
    panel.append(entry);
   }
