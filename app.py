@@ -99,6 +99,7 @@ def schema():
             sql(c,'CREATE INDEX IF NOT EXISTS veltrix_vk_inbox_group ON veltrix_vk_inbox(group_id,created_at)')
             sql(c,'CREATE TABLE IF NOT EXISTS veltrix_vk_drafts (event_key TEXT PRIMARY KEY REFERENCES veltrix_vk_inbox(event_key) ON DELETE CASCADE, status TEXT NOT NULL, lease TEXT NOT NULL, lease_until BIGINT NOT NULL, attempts INTEGER NOT NULL, answer TEXT NOT NULL, updated_at BIGINT NOT NULL)')
             sql(c,'CREATE INDEX IF NOT EXISTS veltrix_vk_drafts_status ON veltrix_vk_drafts(status,lease_until)')
+            sql(c,'CREATE TABLE IF NOT EXISTS veltrix_worker_health (name TEXT PRIMARY KEY, last_seen BIGINT NOT NULL, state TEXT NOT NULL)')
             sql(c,'CREATE TABLE IF NOT EXISTS veltrix_vk_flows (flow_hash TEXT PRIMARY KEY, account_id TEXT NOT NULL, verifier TEXT NOT NULL, group_id TEXT NOT NULL, expires BIGINT NOT NULL, status TEXT NOT NULL, vk_uid TEXT NOT NULL)')
             sql(c,'CREATE TABLE IF NOT EXISTS veltrix_sessions (sid_hash TEXT PRIMARY KEY, account_id TEXT NOT NULL, expires BIGINT NOT NULL, owner_tag TEXT NOT NULL)')
             sql(c,'CREATE INDEX IF NOT EXISTS veltrix_sessions_account ON veltrix_sessions(account_id)')
@@ -1140,6 +1141,34 @@ def vk_fast_answer(message, state, aid='owner', dialog='VK — тест'):
     return 'Я на связи! Не совсем понял, что вы имеете в виду. Можете пояснить чуть подробнее?', 'Запасной ответ'
 
 # Draft-only queue worker. No VK send calls.
+def vk_worker_heartbeat(state,at=None):
+    if state not in ('running','error','stopped'):
+        raise ValueError('invalid worker state')
+    at=int(time.time()) if at is None else at
+    schema()
+    with tx() as c:
+        sql(c,"INSERT INTO veltrix_worker_health(name,last_seen,state) VALUES ('vk_draft',?,?) ON CONFLICT(name) DO UPDATE SET last_seen=excluded.last_seen,state=excluded.state WHERE veltrix_worker_health.last_seen<=excluded.last_seen",(at,state))
+
+def vk_worker_health(at=None):
+    at=int(time.time()) if at is None else at
+    schema()
+    with tx() as c:
+        row=sql(c,"SELECT last_seen,state FROM veltrix_worker_health WHERE name='vk_draft'").fetchone()
+    age=at-row[0] if row else None
+    return dict(worker_recent=bool(row and row[1]=='running' and 0<=age<=90),
+                worker_state=row[1] if row else 'not_started',
+                worker_last_seen=row[0] if row else None)
+
+@app.get('/api/admin/vk/worker-health')
+def vk_worker_health_endpoint():
+    if account_id()!='owner':
+        return err('Forbidden',403)
+    health=vk_worker_health()
+    health.update(queue_enabled=vk_multi_queue_enabled(),
+                  drafts_enabled=vk_multi_queue_enabled() and os.getenv('VK_MULTI_DRAFTS_ENABLED')=='1',
+                  private_vault_ready=vk_private_vault_ready())
+    return jsonify(health)
+
 def vk_draft_claim(at):
     lease = secrets.token_hex(16)
     with tx() as c:
