@@ -1,0 +1,17 @@
+'use strict';
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+const html=fs.readFileSync('VORIX_AI_2_1_Pure_Mono.html','utf8');
+const lines=html.split('\n');
+const code=['const vxLabels=','const vxLabel=','const tr=','function activity(','function studioOverview(','function overview(','function openGuide('].map(p=>{const l=lines.find(x=>x.startsWith(p));assert.ok(l,p);return l}).join('\n');
+const ctx=vm.createContext({gxLang:'en',e:x=>String(x),icon:()=>'',heading:()=>'',actionBtn:()=>'',empty:a=>a,metric:()=>'',money:x=>String(x),tag:x=>x,initials:x=>x,mode:'online',data:{workspace:{name:'Компания'},flows:[{enabled:true}],knowledge:[],messages:[],leads:[{name:'Клиент',status:'won',value:100,created_at:new Date().toISOString()}],ai_connected:true},displayModal:(...args)=>{ctx.modal=args},$$:()=>({querySelector:()=>null})});
+vm.runInContext(code,ctx);
+const render=x=>vm.runInContext(x,ctx);
+assert.ok(render('overview()').includes('Intelligence. Speed. Control.'));
+assert.ok(render('overview()').includes('Recent leads'));
+assert.ok(render('studioOverview()').includes('System status'));
+assert.ok(render('activity()').includes('Leads created over 7 days'));
+assert.ok(render('overview()').includes('Компания'));
+render('openGuide()');assert.ok(ctx.modal[0].includes('cloud mode uses a server database'));assert.equal(ctx.modal[1],'VELTRIX help');
+ctx.gxLang='ru';assert.ok(render('overview()').includes('Интеллект. Скорость. Контроль.'));
+render('openGuide()');assert.ok(ctx.modal[0].includes('облачная — в серверной базе'));
+console.log('Dashboard localization checks passed');
