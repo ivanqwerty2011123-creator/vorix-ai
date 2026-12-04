@@ -619,7 +619,9 @@ def vk_status():
     with tx() as c:
         communities = sql(c, 'SELECT group_id, confirmed FROM veltrix_vk_communities WHERE account_id=? ORDER BY created_at', (aid,)).fetchall()
         counts = dict(sql(c, 'SELECT group_id, COUNT(*) FROM veltrix_vk_inbox WHERE account_id=? GROUP BY group_id', (aid,)).fetchall())
-    return jsonify(communities=[dict(group_id=x[0], confirmed=bool(x[1]), autoreply=False, queued=counts.get(x[0], 0)) for x in communities], connected=False,configured=vk_enabled(),oauth_enabled=vk_enabled(),
+        ready_counts = dict(sql(c, "SELECT i.group_id,COUNT(*) FROM veltrix_vk_inbox i JOIN veltrix_vk_drafts d ON i.event_key=d.event_key WHERE i.account_id=? AND d.status='ready' GROUP BY i.group_id",(aid,)).fetchall())
+        failed_counts = dict(sql(c, "SELECT i.group_id,COUNT(*) FROM veltrix_vk_inbox i JOIN veltrix_vk_drafts d ON i.event_key=d.event_key WHERE i.account_id=? AND d.status='failed' GROUP BY i.group_id",(aid,)).fetchall())
+    return jsonify(communities=[dict(group_id=x[0], confirmed=bool(x[1]), autoreply=False, queued=counts.get(x[0], 0), drafts_ready=ready_counts.get(x[0],0), drafts_failed=failed_counts.get(x[0],0)) for x in communities], connected=False,configured=vk_enabled(),oauth_enabled=vk_enabled(),
         identity_linked=bool(identity),vk_user_id=identity[0] if identity else None,
         group_id=identity[1] if identity else (pending[2] if pending else None),messages=[],contacts=[],
         pending_status=status,pending_vk_user_id=candidate,oauth_feedback=feedback)
@@ -986,6 +988,7 @@ def vk_draft_claim(at):
     lease = secrets.token_hex(16)
     with tx() as c:
         sql(c, 'DELETE FROM veltrix_vk_inbox WHERE created_at<?', (at-7*86400,))
+        sql(c, "UPDATE veltrix_vk_drafts SET status='failed',lease='',lease_until=0,updated_at=? WHERE status='working' AND attempts>=3 AND lease_until<=?", (at,at))
         query = """SELECT i.event_key,i.group_id,i.account_id,i.payload
                    FROM veltrix_vk_inbox i
                    JOIN veltrix_vk_communities g ON g.group_id=i.group_id AND g.account_id=i.account_id
