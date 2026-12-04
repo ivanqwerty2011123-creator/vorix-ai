@@ -22,6 +22,7 @@ jobs:
       - run: python -m unittest discover -s tests -p test_crm_validation.py -v
       - run: python -m unittest discover -s tests -p test_chat_responsiveness.py -v
       - run: python -m unittest discover -s tests -p test_chat_retry.py -v
+      - run: python -m unittest discover -s tests -p test_server_localization.py -v
       - uses: actions/setup-node@v4
         with:
           node-version: '22'

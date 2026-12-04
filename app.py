@@ -6,6 +6,7 @@ from flask import Flask, request, jsonify, session, send_from_directory, redirec
 import requests
 from werkzeug.security import generate_password_hash, check_password_hash
 from contextlib import contextmanager
+from localization import localize_notice
 
 ROOT=Path(__file__).resolve().parent
 app=Flask(__name__, static_folder=None)
@@ -14,7 +15,8 @@ DB=os.environ.get('VORIX_DB',str(ROOT/'vorix.sqlite3'))
 lock=threading.RLock()
 
 def now(): return datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M')
-def err(msg,status=400): return jsonify(error=msg),status
+def notice(msg): return localize_notice(msg,request.headers.get('X-Veltrix-Language','ru'))
+def err(msg,status=400): return jsonify(error=notice(msg)),status
 def body():
     x=request.get_json(silent=True)
     return x if isinstance(x,dict) else {}
@@ -634,7 +636,7 @@ def chat_replay(state,request_id,message):
     if not rows:return None
     if len(rows)!=2 or rows[0].get('direction')!='in' or rows[1].get('direction')!='out' or rows[0].get('text')!=message:
         return err('Идентификатор уже использован для другого сообщения',409)
-    return jsonify(ok=True,reply=rows[1]['text'],ai_error=rows[1].get('ai_error'),replayed=True)
+    return jsonify(ok=True,reply=rows[1]['text'],ai_error=notice(rows[1].get('ai_error')),replayed=True)
 
 def process_chat(message,uid,request_id=None):
     with lock:
@@ -687,7 +689,7 @@ def process_chat(message,uid,request_id=None):
         if enabled.get('lead') and current.get('lead') and len(s['leads'])<1000:
             s['leads'].insert(0,dict(id=uuid.uuid4().hex,name='Обращение из чата',company='',phone='',source='Внутренний чат',status='new',value=0,note=message[:1000],created_at=now()))
         store(s)
-    return jsonify(ok=True,reply=reply,ai_error=ai_error)
+    return jsonify(ok=True,reply=reply,ai_error=notice(ai_error))
 
 # VK ID identifies an account; community message permissions are independent.
 def vk_config():
@@ -719,7 +721,7 @@ def vk_status():
     return jsonify(communities=[dict(group_id=x[0], confirmed=bool(x[1]), autoreply=False, queued=counts.get(x[0], 0), drafts_ready=ready_counts.get(x[0],0), drafts_failed=failed_counts.get(x[0],0)) for x in communities], connected=False,configured=vk_enabled(),oauth_enabled=vk_enabled(),
         identity_linked=bool(identity),vk_user_id=identity[0] if identity else None,
         group_id=identity[1] if identity else (pending[2] if pending else None),messages=[],contacts=[],
-        pending_status=status,pending_vk_user_id=candidate,oauth_feedback=feedback)
+        pending_status=status,pending_vk_user_id=candidate,oauth_feedback=notice(feedback))
 @app.post('/api/vk/oauth/start')
 def vk_start():
     if not vk_enabled():return err('Проверьте VK_CLIENT_ID, VK_REDIRECT_URI и SESSION_SECRET в Render',503)
