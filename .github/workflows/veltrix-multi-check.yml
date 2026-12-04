@@ -35,6 +35,7 @@ jobs:
       - run: node tests/test_dashboard_localization.cjs
       - run: node tests/test_vk_localization.cjs
       - run: node tests/test_session_reset.cjs
+      - run: node tests/test_full_ui_smoke.cjs
   postgres-integration:
     runs-on: ubuntu-latest
     services:
