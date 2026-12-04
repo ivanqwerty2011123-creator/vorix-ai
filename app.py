@@ -84,6 +84,7 @@ def schema():
             sql(c,'CREATE TABLE IF NOT EXISTS veltrix_users (id TEXT PRIMARY KEY, email TEXT UNIQUE NOT NULL, password_hash TEXT NOT NULL, created_at TEXT NOT NULL)')
             sql(c,'CREATE TABLE IF NOT EXISTS veltrix_workspaces (account_id TEXT PRIMARY KEY, data TEXT NOT NULL)')
             sql(c,'CREATE TABLE IF NOT EXISTS veltrix_limits (bucket TEXT PRIMARY KEY, n INTEGER NOT NULL)')
+            sql(c,'CREATE TABLE IF NOT EXISTS veltrix_subscriptions (account_id TEXT PRIMARY KEY, plan TEXT NOT NULL, expires_at BIGINT NOT NULL, updated_at BIGINT NOT NULL)')
             sql(c,'CREATE TABLE IF NOT EXISTS veltrix_vk_pilot_events (event_key TEXT PRIMARY KEY, created BIGINT NOT NULL)')
             sql(c,'CREATE TABLE IF NOT EXISTS veltrix_vk_links (account_id TEXT PRIMARY KEY, vk_uid TEXT NOT NULL, group_id TEXT NOT NULL)')
             sql(c,'CREATE TABLE IF NOT EXISTS veltrix_vk_communities (group_id TEXT PRIMARY KEY, account_id TEXT NOT NULL, credentials TEXT NOT NULL, confirmed INTEGER NOT NULL, created_at BIGINT NOT NULL)')
@@ -1188,11 +1189,29 @@ def vk_draft_once(generator=None):
         answer,mode=(generator or vk_fast_answer)(msg['text'],isolated,aid,'VK:'+group+':'+str(msg['peer_id']))
         if not isinstance(answer,str) or not answer.strip():
             raise ValueError('empty draft')
-        encrypted=vault.encrypt(json.dumps({'text':'VELTRIX: '+answer[:2000],'mode':mode},ensure_ascii=False).encode()).decode('ascii')
+        encrypted=vault.encrypt(json.dumps({'text':subscription_prefix(aid)+answer[:2000],'mode':mode},ensure_ascii=False).encode()).decode('ascii')
         return 'drafted' if vk_draft_finish(event,lease,'ready',encrypted) else 'stale'
     except Exception:
         app.logger.warning('VK multi: draft processing failed')
         return 'retry'
+
+# Subscription status is read only from the server's database, not client state.
+# There is deliberately no public grant or checkout endpoint yet.
+def subscription_for(aid,at=None):
+    at=int(time.time()) if at is None else at
+    schema()
+    with tx() as c:
+        row=sql(c,'SELECT plan,expires_at FROM veltrix_subscriptions WHERE account_id=?',(aid,)).fetchone()
+    paid=bool(row and row[0]=='pro' and row[1]>at)
+    return dict(plan='pro' if paid else 'free',expires_at=row[1] if paid else None,
+                branded_replies=not paid,payments_enabled=False)
+
+@app.get('/api/subscription')
+def subscription_status():
+    return jsonify(subscription_for(account_id()))
+
+def subscription_prefix(aid):
+    return 'VELTRIX: ' if subscription_for(aid)['branded_replies'] else ''
 
 def vk_brand_prefix():
     # Current pilot is owner-only. Entitlement is server-controlled, not client input.
