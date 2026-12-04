@@ -829,6 +829,36 @@ def vk_community_remove():
         sql(c, 'DELETE FROM veltrix_vk_communities WHERE group_id=? AND account_id=?', (group, aid))
     return jsonify(ok=True)
 
+@app.get('/api/vk/community/drafts')
+def vk_community_drafts():
+    aid=account_id()
+    group=request.args.get('group_id','')
+    if not re.fullmatch(r'[1-9][0-9]{0,11}',group):
+        return err('Некорректный ID')
+    schema()
+    with tx() as c:
+        if not sql(c,'SELECT group_id FROM veltrix_vk_communities WHERE group_id=? AND account_id=?',(group,aid)).fetchone():
+            return err('Сообщество не найдено',404)
+        rows=sql(c, """SELECT i.payload,d.answer,i.created_at
+            FROM veltrix_vk_inbox i JOIN veltrix_vk_drafts d ON i.event_key=d.event_key
+            JOIN veltrix_vk_communities g ON g.group_id=i.group_id AND g.account_id=i.account_id
+            WHERE i.group_id=? AND i.account_id=? AND i.created_at>=? AND d.status='ready'
+            ORDER BY i.created_at DESC,i.event_key DESC LIMIT 20""",(group,aid,int(time.time())-7*86400)).fetchall()
+    if not rows:
+        return jsonify(drafts=[])
+    try:
+        vault=vk_vault()
+        drafts=[]
+        for payload,answer,created in rows:
+            msg=json.loads(vault.decrypt(payload.encode('ascii')))
+            reply=json.loads(vault.decrypt(answer.encode('ascii')))
+            drafts.append(dict(message=str(msg['text'])[:4000],answer=str(reply['text'])[:2050],
+                               mode=str(reply.get('mode',''))[:100],created_at=created))
+        return jsonify(drafts=drafts)
+    except Exception:
+        app.logger.warning('VK multi: draft read failed')
+        return err('Не удалось прочитать черновики',503)
+
 def vk_multi_queue_enabled():
     # Keep real message collection disabled until private vault setup and review.
     return os.getenv('VK_MULTI_QUEUE_ENABLED') == '1'
