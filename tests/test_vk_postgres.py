@@ -92,3 +92,41 @@ class PostgreSQLFlow(unittest.TestCase):
         with service.tx() as c:
             self.assertEqual(service.sql(c,'SELECT COUNT(*) FROM veltrix_vk_inbox').fetchone()[0],1)
             self.assertEqual(service.sql(c,'SELECT COUNT(*) FROM veltrix_vk_drafts').fetchone()[0],1)
+
+    def test_sandbox_payment_full_flow(self):
+        from unittest.mock import Mock
+        order_id=str(uuid.uuid4())
+        payment_id=str(uuid.uuid4())
+        url='https://yoomoney.ru/api-pages/v2/payment-confirm/epl?orderId=test'
+        def api(aid,path,payload=None):
+            with patch.object(service,'auth',return_value=True),patch.object(service,'account_id',return_value=aid):
+                if payload is None:
+                    return self.client.get('/api/billing/sandbox/'+path)
+                return self.client.post('/api/billing/sandbox/'+path,json=payload,headers={'X-Vorix-Request':'1'})
+        def reply(data):
+            return Mock(status_code=200,json=Mock(return_value=data))
+        payment={'id':payment_id,'test':True,'status':'pending','paid':False,
+                 'amount':{'value':'100.00','currency':'RUB'},'metadata':{'order_id':order_id},
+                 'confirmation':{'type':'redirect','confirmation_url':url}}
+        shop=reply({'test':True,'account_id':'123'})
+        payload={'order_id':order_id,'confirm_test':True}
+        with patch.dict(os.environ,{'VELTRIX_PAYMENT_SANDBOX_ENABLED':'1','VELTRIX_YOOKASSA_TEST_ENABLED':'1','YOOKASSA_TEST_SHOP_ID':'123','YOOKASSA_TEST_SECRET':'test_dummy_key_not_real'}), patch('billing_yookassa.requests.request') as http:
+            http.side_effect=[shop,reply(payment),shop,reply(payment),shop,reply(dict(payment,status='succeeded',paid=True))]
+            self.assertEqual(api('beta','orders',payload).status_code,403)
+            self.assertEqual(api('owner','orders',payload).status_code,200)
+            self.assertEqual(api('owner','orders',payload).status_code,200)
+            self.assertEqual(len(api('owner','orders').json['orders']),1)
+            self.assertEqual(api('owner','checkout',payload).json['confirmation_url'],url)
+            self.assertEqual(api('owner','checkout',payload).status_code,409)
+            self.assertEqual(api('beta','verify',payload).status_code,403)
+            self.assertFalse(api('owner','verify',payload).json['verified'])
+            self.assertTrue(api('owner','verify',payload).json['verified'])
+            item=api('owner','orders').json['orders'][0]
+            self.assertEqual(item['status'],'verified_test')
+            self.assertIsNone(item['confirmation_url'])
+            self.assertEqual(http.call_count,6)
+            self.assertEqual(http.call_args_list[1].kwargs['headers']['Idempotence-Key'],order_id)
+            self.assertEqual(service.subscription_for('owner')['plan'],'free')
+            with service.tx() as c:
+                self.assertEqual(service.sql(c,'SELECT COUNT(*) FROM veltrix_sandbox_payments').fetchone()[0],1)
+                self.assertEqual(service.sql(c,'SELECT COUNT(*) FROM veltrix_sandbox_confirmation').fetchone()[0],0)
