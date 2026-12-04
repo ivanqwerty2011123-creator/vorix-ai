@@ -19,7 +19,7 @@ def post_worker_init(worker):
         raise RuntimeError('Veltrix database not ready') from None
     # Smoke fixture is opt-in and does not contain customer data or a VK token.
     import os
-    if os.getenv('VK_MULTI_SMOKE_ID'):
+    if os.getenv('VK_MULTI_SMOKE_ID') is not None:
         try:
             if service.vk_smoke_seed():
                 worker.log.info('Veltrix: synthetic draft fixture queued')
