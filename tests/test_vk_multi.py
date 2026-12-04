@@ -173,5 +173,30 @@ class DraftTests(InboxTests):
         with service.tx() as c:
             self.assertEqual(service.sql(c,'SELECT COUNT(*) FROM veltrix_vk_drafts').fetchone()[0],0)
 
+class RunnerTests(unittest.TestCase):
+    def test_runner_disabled(self):
+        import vk_worker
+        with patch.object(vk_worker,'enabled',return_value=False):
+            process=Mock()
+            self.assertEqual(vk_worker.run(Mock(),process=process),'disabled')
+            process.assert_not_called()
+
+    def test_runner_once(self):
+        import vk_worker
+        import threading
+        with patch.object(vk_worker,'enabled',return_value=True), patch.object(service,'vk_vault'):
+            process=Mock(return_value='drafted')
+            self.assertEqual(vk_worker.run(threading.Event(),once=True,process=process),'drafted')
+            process.assert_called_once()
+
+    def test_runner_failure_no_secret_logging(self):
+        import vk_worker
+        import threading
+        with patch.object(vk_worker,'enabled',return_value=True), patch.object(service,'vk_vault'):
+            process=Mock(side_effect=ValueError('private test string'))
+            with self.assertLogs(level='WARNING') as logs:
+                self.assertEqual(vk_worker.run(threading.Event(),once=True,process=process),'error')
+            self.assertNotIn('private test string',str(logs.output))
+
 if __name__ == '__main__':
     unittest.main()
