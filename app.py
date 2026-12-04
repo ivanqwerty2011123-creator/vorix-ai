@@ -52,7 +52,8 @@ def admin_readiness():
         yandex_login_configured=yandex_enabled(),yandex_registration_open=yandex_registration_open(),
         gemini_key_configured=bool(os.getenv('GEMINI_API_KEY')),
         vk_identity_configured=vk_enabled(),vk_community_messaging=False,
-        multi_private_vault_ready=vk_private_vault_ready(),multi_enrollment_open=vk_private_vault_ready() and os.getenv('VK_PUBLIC_COMMUNITY_ENROLLMENT')=='1',
+        multi_private_vault_ready=vk_private_vault_ready(),multi_enrollment_open=False,
+        multi_beta_enrollment_enabled=vk_private_vault_ready() and bool(vk_beta_pairs()),
         multi_queue_enabled=vk_multi_queue_enabled(),multi_drafts_enabled=vk_multi_queue_enabled() and os.getenv('VK_MULTI_DRAFTS_ENABLED')=='1',
         multi_delivery_pilot_enabled=vk_delivery_enabled('owner',os.getenv('VK_MULTI_DELIVERY_TEST_GROUP','')))
 
@@ -786,20 +787,35 @@ def vk_method(token, method, params):
         raise ValueError('VK rejected request')
     return result['response']
 
+def vk_beta_pairs():
+    # Allow at most five exact account/group pairs; malformed config fails closed.
+    if os.getenv('VK_CLOSED_BETA_ENABLED')!='1':
+        return frozenset()
+    raw=os.getenv('VK_CLOSED_BETA_PAIRS','')
+    if not raw or len(raw)>512:
+        return frozenset()
+    pairs=raw.split(',')
+    if len(pairs)>5 or any(not re.fullmatch(r'[0-9a-f]{32}:[1-9][0-9]{0,11}',p) for p in pairs):
+        return frozenset()
+    return frozenset(pairs)
+
+def vk_enrollment_allowed(aid,group):
+    return aid=='owner' or aid+':'+group in vk_beta_pairs()
+
 @app.post('/api/vk/community/connect')
 def vk_community_connect():
     aid = account_id()
-    # Keep enrollment closed to external accounts until a private vault key is installed.
-    if aid != 'owner' and os.getenv('VK_PUBLIC_COMMUNITY_ENROLLMENT') != '1':
-        return err('Подключение сообществ пока доступно в закрытом тестировании', 403)
+    b = body()
+    group = str(b.get('group_id', '')).strip()
+    # The former public flag cannot open unrestricted enrollment.
+    if not vk_enrollment_allowed(aid,group):
+        return err('Подключение доступно только участникам закрытого тестирования',403)
     if not DATABASE_URL:
         return err('Требуется PostgreSQL', 503)
     if not vk_private_vault_ready():
         return err('Подключение отключено до настройки приватного ключа шифрования',503)
     if not budget('vk_connect', aid, 60, 3):
         return err('Слишком много попыток', 429)
-    b = body()
-    group = str(b.get('group_id', '')).strip()
     token = b.get('token')
     if not re.fullmatch(r'[1-9][0-9]{0,11}', group) or not isinstance(token, str) or not re.fullmatch(r'[A-Za-z0-9._-]{20,1024}', token):
         return err('Проверьте ID и ключ сообщества')
@@ -834,6 +850,8 @@ def vk_community_connect():
     secret = secrets.token_hex(16)
     encrypted = vault.encrypt(json.dumps({'token': token, 'secret': secret, 'confirmation': confirmation}).encode()).decode('ascii')
     with lock, tx() as c:
+        if not vk_enrollment_allowed(aid,group) or not vk_private_vault_ready():
+            return err('Подключение больше недоступно',403)
         if not sql(c, 'SELECT vk_uid FROM veltrix_vk_links WHERE account_id=?', (aid,)).fetchone():
             return err('VK ID отвязан', 409)
         row = sql(c, 'INSERT INTO veltrix_vk_communities(group_id,account_id,credentials,confirmed,created_at) VALUES (?,?,?,?,?) ON CONFLICT(group_id) DO NOTHING RETURNING group_id',
