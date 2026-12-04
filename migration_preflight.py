@@ -35,13 +35,35 @@ def validate_target(dsn, source):
     if set(parse_qs(u.query))-{'sslmode','sslrootcert'}:
         raise ValueError('unexpected target options')
 
+class ProbeFailure(Exception):
+    """Only predefined diagnostic codes may be logged."""
+
+def connection_category(error):
+    # Inspect locally, never return exception text (it may contain a DSN).
+    message=str(error).lower()
+    if any(x in message for x in ('certificate','sslrootcert','ssl error','tls')):
+        return 'tls'
+    if any(x in message for x in ('authentication','password','tenant or user not found','role does not exist','sasl')):
+        return 'auth'
+    if any(x in message for x in ('could not translate host','name resolution','getaddrinfo')):
+        return 'dns'
+    if any(x in message for x in ('timeout','timed out','connection refused','network is unreachable')):
+        return 'network'
+    return 'other'
+
+def open_probe(connector, label, dsn, **kwargs):
+    try:
+        return connector(dsn, **kwargs)
+    except Exception as error:
+        raise ProbeFailure(label+'_connect_'+connection_category(error)) from None
+
 def check(source, target, connector=None):
     validate_target(target,source)
     if connector is None:
         import psycopg
         connector=psycopg.connect
     from psycopg import sql
-    with connector(source,connect_timeout=8) as src, connector(target,connect_timeout=8,sslmode='verify-full',sslrootcert='system') as dst:
+    with open_probe(connector,'source',source,connect_timeout=8) as src, open_probe(connector,'target',target,connect_timeout=8,sslmode='verify-full',sslrootcert='system') as dst:
         src.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
         dst.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
         src_cols=src.execute(COLUMNS).fetchall()
@@ -74,5 +96,9 @@ def configured_check():
         return 'not_configured'
     try:
         return check(os.getenv('DATABASE_URL','').strip(),target)
+    except ProbeFailure as error:
+        code=str(error)
+        allowed={label+'_connect_'+category for label in ('source','target') for category in ('tls','auth','dns','network','other')}
+        return code if code in allowed else 'connection_or_validation_failed'
     except Exception:
         return 'connection_or_validation_failed'

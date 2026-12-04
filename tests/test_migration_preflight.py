@@ -22,3 +22,18 @@ class MigrationPreflightTests(unittest.TestCase):
     def test_failure_does_not_expose_secret(self):
         with patch.dict('os.environ',{'VELTRIX_TARGET_DATABASE_URL':'private-dsn'}),patch.object(m,'check',side_effect=RuntimeError('sensitive')):
             self.assertEqual(m.configured_check(),'connection_or_validation_failed')
+
+    def test_connection_errors_are_redacted(self):
+        for message,category in [('certificate verify failed secret','tls'),
+                                 ('password authentication failed secret','auth'),
+                                 ('could not translate host secret','dns'),
+                                 ('connection timed out secret','network'),
+                                 ('unknown private details','other')]:
+            connector=Mock(side_effect=RuntimeError(message))
+            with self.assertRaises(m.ProbeFailure) as error:
+                m.open_probe(connector,'target','private-dsn')
+            self.assertEqual(str(error.exception),'target_connect_'+category)
+
+    def test_arbitrary_probe_failure_not_logged(self):
+        with patch.dict('os.environ',{'VELTRIX_TARGET_DATABASE_URL':'private-dsn'}),patch.object(m,'check',side_effect=m.ProbeFailure('secret')):
+            self.assertEqual(m.configured_check(),'connection_or_validation_failed')
