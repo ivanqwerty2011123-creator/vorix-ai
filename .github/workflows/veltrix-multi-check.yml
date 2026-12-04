@@ -17,6 +17,7 @@ jobs:
       - run: pip install -r requirements.txt
       - run: python -m py_compile app.py
       - run: python -m unittest discover -s tests -p test_vk_multi.py -v
+      - run: python -m unittest discover -s tests -p test_billing_sandbox.py -v
   postgres-integration:
     runs-on: ubuntu-latest
     services:
