@@ -51,7 +51,10 @@ def admin_readiness():
         mail_sender_mode=mail_sender_mode(),mail_domain_verified=None,
         yandex_login_configured=yandex_enabled(),yandex_registration_open=yandex_registration_open(),
         gemini_key_configured=bool(os.getenv('GEMINI_API_KEY')),
-        vk_identity_configured=vk_enabled(),vk_community_messaging=False)
+        vk_identity_configured=vk_enabled(),vk_community_messaging=False,
+        multi_private_vault_ready=vk_private_vault_ready(),multi_enrollment_open=vk_private_vault_ready() and os.getenv('VK_PUBLIC_COMMUNITY_ENROLLMENT')=='1',
+        multi_queue_enabled=vk_multi_queue_enabled(),multi_drafts_enabled=vk_multi_queue_enabled() and os.getenv('VK_MULTI_DRAFTS_ENABLED')=='1',
+        multi_delivery_pilot_enabled=vk_delivery_enabled('owner',os.getenv('VK_MULTI_DELIVERY_TEST_GROUP','')))
 
 def db():
     if DATABASE_URL:return psycopg.connect(DATABASE_URL,connect_timeout=8)
@@ -752,6 +755,19 @@ def vk_vault():
         raise ValueError('Missing vault key')
     return Fernet(key.encode('ascii'))
 
+def vk_private_vault_ready():
+    if os.getenv('VK_MULTI_PRIVATE_VAULT_READY')!='1':
+        return False
+    key=os.getenv('VK_COMMUNITY_ENCRYPTION_KEY','').strip()
+    # The previously disclosed pilot key must not be used for real data.
+    if hashlib.sha256(key.encode()).hexdigest()=='6c348bdb1a236bdbc3d0652516233fd894642ed4eeb33dd9b2a2d74983959d8b':
+        return False
+    try:
+        vk_vault()
+        return True
+    except Exception:
+        return False
+
 def vk_method(token, method, params):
     r = requests.post('https://api.vk.com/method/' + method,
                       data=dict(params, access_token=token, v='5.199'),
@@ -770,6 +786,8 @@ def vk_community_connect():
         return err('Подключение сообществ пока доступно в закрытом тестировании', 403)
     if not DATABASE_URL:
         return err('Требуется PostgreSQL', 503)
+    if not vk_private_vault_ready():
+        return err('Подключение отключено до настройки приватного ключа шифрования',503)
     if not budget('vk_connect', aid, 60, 3):
         return err('Слишком много попыток', 429)
     b = body()
@@ -893,8 +911,8 @@ def vk_delivery_enabled(aid,group):
     # Closed owner pilot only; a separately configured private vault and explicit
     # allowlist are required. No historical approvals are sent automatically.
     return (aid=='owner' and os.getenv('VK_MULTI_DELIVERY_ENABLED')=='1'
-            and os.getenv('VK_MULTI_PRIVATE_VAULT_READY')=='1'
-            and group==os.getenv('VK_MULTI_DELIVERY_TEST_GROUP','')
+            and vk_private_vault_ready()
+            and bool(group) and group==os.getenv('VK_MULTI_DELIVERY_TEST_GROUP','')
             and vk_multi_queue_enabled())
 
 @app.post('/api/vk/community/drafts/send')
@@ -962,7 +980,7 @@ def vk_draft_send():
 
 def vk_multi_queue_enabled():
     # Keep real message collection disabled until private vault setup and review.
-    return os.getenv('VK_MULTI_QUEUE_ENABLED') == '1'
+    return os.getenv('VK_MULTI_QUEUE_ENABLED') == '1' and vk_private_vault_ready()
 
 def vk_queue_message(data, group, credentials):
     if data.get('type') != 'message_new':

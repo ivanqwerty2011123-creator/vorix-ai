@@ -122,7 +122,7 @@ class InboxTests(unittest.TestCase):
 
 class DraftTests(InboxTests):
     def enable(self):
-        p=patch.dict(os.environ, {'VK_MULTI_DRAFTS_ENABLED':'1','VK_MULTI_QUEUE_ENABLED':'1'})
+        p=patch.dict(os.environ, {'VK_MULTI_DRAFTS_ENABLED':'1','VK_MULTI_QUEUE_ENABLED':'1','VK_MULTI_PRIVATE_VAULT_READY':'1'})
         p.start()
         self.addCleanup(p.stop)
 
@@ -302,6 +302,27 @@ class DeliveryAvailabilityTests(DeliveryTests):
             with patch.dict(os.environ,{'VK_MULTI_DELIVERY_ENABLED':'0'}):
                 response=service.app.test_client().get('/api/vk/community/drafts?group_id=222')
                 self.assertFalse(response.json['drafts'][0]['can_send'])
+
+class LaunchSafetyTests(unittest.TestCase):
+    def test_vault_opt_in_required(self):
+        with patch.dict(os.environ,{'VK_COMMUNITY_ENCRYPTION_KEY':Fernet.generate_key().decode(),'VK_MULTI_PRIVATE_VAULT_READY':'0','VK_MULTI_QUEUE_ENABLED':'1'}):
+            self.assertFalse(service.vk_private_vault_ready())
+            self.assertFalse(service.vk_multi_queue_enabled())
+
+    def test_invalid_key_rejected(self):
+        with patch.dict(os.environ,{'VK_COMMUNITY_ENCRYPTION_KEY':'invalid','VK_MULTI_PRIVATE_VAULT_READY':'1','VK_MULTI_QUEUE_ENABLED':'1'}):
+            self.assertFalse(service.vk_private_vault_ready())
+            self.assertFalse(service.vk_multi_queue_enabled())
+
+    def test_disclosed_key_fingerprint_rejected(self):
+        with patch.dict(os.environ,{'VK_COMMUNITY_ENCRYPTION_KEY':Fernet.generate_key().decode(),'VK_MULTI_PRIVATE_VAULT_READY':'1'}), patch.object(service.hashlib,'sha256') as sha:
+            sha.return_value.hexdigest.return_value='6c348bdb1a236bdbc3d0652516233fd894642ed4eeb33dd9b2a2d74983959d8b'
+            self.assertFalse(service.vk_private_vault_ready())
+
+    def test_valid_private_key_enables_queue(self):
+        with patch.dict(os.environ,{'VK_COMMUNITY_ENCRYPTION_KEY':Fernet.generate_key().decode(),'VK_MULTI_PRIVATE_VAULT_READY':'1','VK_MULTI_QUEUE_ENABLED':'1'}):
+            self.assertTrue(service.vk_private_vault_ready())
+            self.assertTrue(service.vk_multi_queue_enabled())
 
 if __name__ == '__main__':
     unittest.main()
