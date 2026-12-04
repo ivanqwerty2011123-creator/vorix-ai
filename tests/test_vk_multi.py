@@ -186,7 +186,7 @@ class RunnerTests(unittest.TestCase):
         import threading
         with patch.object(vk_worker,'enabled',return_value=True), patch.object(service,'vk_vault'):
             process=Mock(return_value='drafted')
-            self.assertEqual(vk_worker.run(threading.Event(),once=True,process=process),'drafted')
+            self.assertEqual(vk_worker.run(threading.Event(),once=True,process=process,heartbeat=Mock()),'drafted')
             process.assert_called_once()
 
     def test_runner_failure_no_secret_logging(self):
@@ -195,7 +195,7 @@ class RunnerTests(unittest.TestCase):
         with patch.object(vk_worker,'enabled',return_value=True), patch.object(service,'vk_vault'):
             process=Mock(side_effect=ValueError('private test string'))
             with self.assertLogs(level='WARNING') as logs:
-                self.assertEqual(vk_worker.run(threading.Event(),once=True,process=process),'error')
+                self.assertEqual(vk_worker.run(threading.Event(),once=True,process=process,heartbeat=Mock()),'error')
             self.assertNotIn('private test string',str(logs.output))
 
 class DraftReviewTests(InboxTests):
@@ -473,6 +473,36 @@ class SandboxUITests(SandboxCheckoutTests):
     def test_untrusted_confirmation_rejected(self):
         for url in ('https://yoomoney.ru.example.com/api-pages/v2/payment-confirm/epl','https://yoomoney.ru@evil.invalid/api-pages/v2/payment-confirm/epl','http://yoomoney.ru/api-pages/v2/payment-confirm/epl','https://yoomoney.ru/other','javascript:alert(1)'):
             self.assertIsNone(service.sandbox_confirmation_url(url))
+
+class WorkerHealthTests(InboxTests):
+    def test_worker_health_freshness(self):
+        self.assertEqual(service.vk_worker_health(100)['worker_state'],'not_started')
+        service.vk_worker_heartbeat('running',100)
+        self.assertTrue(service.vk_worker_health(190)['worker_recent'])
+        self.assertFalse(service.vk_worker_health(191)['worker_recent'])
+        service.vk_worker_heartbeat('stopped',192)
+        service.vk_worker_heartbeat('running',191)
+        self.assertFalse(service.vk_worker_health(193)['worker_recent'])
+        self.assertEqual(service.vk_worker_health(193)['worker_state'],'stopped')
+
+    def test_health_owner_only(self):
+        client=service.app.test_client()
+        self.assertEqual(client.get('/api/admin/vk/worker-health').status_code,401)
+        with patch.object(service,'auth',return_value=True),patch.object(service,'account_id',return_value='alpha'):
+            self.assertEqual(client.get('/api/admin/vk/worker-health').status_code,403)
+        with patch.object(service,'auth',return_value=True),patch.object(service,'account_id',return_value='owner'):
+            result=client.get('/api/admin/vk/worker-health')
+            self.assertEqual(result.status_code,200)
+            self.assertFalse(result.json['worker_recent'])
+            self.assertFalse(result.json['queue_enabled'])
+
+    def test_runner_reports_heartbeat(self):
+        import vk_worker
+        import threading
+        heartbeat=Mock()
+        with patch.object(vk_worker,'enabled',return_value=True),patch.object(service,'vk_vault'):
+            self.assertEqual(vk_worker.run(threading.Event(),once=True,process=Mock(return_value='drafted'),heartbeat=heartbeat),'drafted')
+        self.assertEqual([x.args[0] for x in heartbeat.call_args_list],['running','running','stopped'])
 
 if __name__ == '__main__':
     unittest.main()
