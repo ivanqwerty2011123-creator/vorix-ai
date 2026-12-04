@@ -25,6 +25,10 @@ def post_worker_init(worker):
                 worker.log.info('Veltrix: synthetic draft fixture queued')
         except Exception:
             worker.log.warning('Veltrix: synthetic draft fixture could not be queued')
+    # Read-only migration probe, never changes the active database.
+    if os.getenv('VELTRIX_TARGET_DATABASE_URL'):
+        from migration_preflight import configured_check
+        worker.log.info('Veltrix: migration preflight %s',configured_check())
     start_embedded_worker(worker)
 
 def start_embedded_worker(worker):
