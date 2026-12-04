@@ -85,6 +85,8 @@ def schema():
             sql(c,'CREATE TABLE IF NOT EXISTS veltrix_workspaces (account_id TEXT PRIMARY KEY, data TEXT NOT NULL)')
             sql(c,'CREATE TABLE IF NOT EXISTS veltrix_limits (bucket TEXT PRIMARY KEY, n INTEGER NOT NULL)')
             sql(c,'CREATE TABLE IF NOT EXISTS veltrix_subscriptions (account_id TEXT PRIMARY KEY, plan TEXT NOT NULL, expires_at BIGINT NOT NULL, updated_at BIGINT NOT NULL)')
+            sql(c,'CREATE TABLE IF NOT EXISTS veltrix_sandbox_orders (order_id TEXT PRIMARY KEY, account_id TEXT NOT NULL, amount TEXT NOT NULL, currency TEXT NOT NULL, status TEXT NOT NULL, created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL)')
+            sql(c,'CREATE INDEX IF NOT EXISTS veltrix_sandbox_orders_account ON veltrix_sandbox_orders(account_id,created_at)')
             sql(c,'CREATE TABLE IF NOT EXISTS veltrix_subscription_audit (id TEXT PRIMARY KEY, account_id TEXT NOT NULL, action TEXT NOT NULL, previous_plan TEXT NOT NULL, previous_expiry BIGINT NOT NULL, new_expiry BIGINT NOT NULL, created_at BIGINT NOT NULL)')
             sql(c,'CREATE INDEX IF NOT EXISTS veltrix_subscription_audit_account ON veltrix_subscription_audit(account_id,created_at)')
             sql(c,'CREATE TABLE IF NOT EXISTS veltrix_vk_pilot_events (event_key TEXT PRIMARY KEY, created BIGINT NOT NULL)')
@@ -1250,6 +1252,46 @@ def subscription_trial():
         sql(c,'INSERT INTO veltrix_subscriptions(account_id,plan,expires_at,updated_at) VALUES (?,?,?,?) ON CONFLICT(account_id) DO UPDATE SET plan=excluded.plan,expires_at=excluded.expires_at,updated_at=excluded.updated_at',(aid,'pro' if action=='grant' else 'free',expiry,at))
         sql(c,'INSERT INTO veltrix_subscription_audit(id,account_id,action,previous_plan,previous_expiry,new_expiry,created_at) VALUES (?,?,?,?,?,?,?)',(uuid.uuid4().hex,aid,action,old[0] if old else 'free',old[1] if old else 0,expiry,at))
     return jsonify(ok=True,trial=True,subscription=subscription_for(aid),payment_charged=False)
+
+def sandbox_order_access(aid):
+    return aid=='owner' and os.getenv('VELTRIX_PAYMENT_SANDBOX_ENABLED')=='1'
+
+@app.post('/api/billing/sandbox/orders')
+def sandbox_order_create():
+    from billing_sandbox import SandboxOrder, SANDBOX_AMOUNT, SANDBOX_CURRENCY
+    aid=account_id()
+    if not sandbox_order_access(aid):
+        return err('Тестовые заказы отключены',403)
+    b=body()
+    if b.get('confirm_test') is not True:
+        return err('Подтвердите создание тестового заказа')
+    if set(b)-{'confirm_test','order_id'}:
+        return err('Недопустимые параметры')
+    try:
+        order=SandboxOrder(b.get('order_id'),aid)
+    except ValueError:
+        return err('Некорректный ID заказа')
+    if not budget('sandbox_order',aid,60,10):
+        return err('Слишком много попыток',429)
+    schema()
+    at=int(time.time())
+    with lock,tx() as c:
+        sql(c,'DELETE FROM veltrix_sandbox_orders WHERE account_id=? AND created_at<?',(aid,at-30*86400))
+        sql(c,"INSERT INTO veltrix_sandbox_orders(order_id,account_id,amount,currency,status,created_at,updated_at) VALUES (?,?,?,?,'created',?,?) ON CONFLICT(order_id) DO NOTHING",(order.order_id,aid,SANDBOX_AMOUNT,SANDBOX_CURRENCY,at,at))
+        row=sql(c,'SELECT amount,currency,status,created_at FROM veltrix_sandbox_orders WHERE order_id=? AND account_id=?',(order.order_id,aid)).fetchone()
+        if not row:
+            return err('Заказ недоступен',409)
+    return jsonify(order_id=order.order_id,amount=row[0],currency=row[1],status=row[2],created_at=row[3],test=True,payment_charged=False,subscription_activated=False)
+
+@app.get('/api/billing/sandbox/orders')
+def sandbox_order_list():
+    aid=account_id()
+    if not sandbox_order_access(aid):
+        return err('Тестовые заказы отключены',403)
+    schema()
+    with tx() as c:
+        rows=sql(c,'SELECT order_id,amount,currency,status,created_at FROM veltrix_sandbox_orders WHERE account_id=? AND created_at>=? ORDER BY created_at DESC,order_id DESC LIMIT 50',(aid,int(time.time())-30*86400)).fetchall()
+    return jsonify(test=True,orders=[dict(order_id=r[0],amount=r[1],currency=r[2],status=r[3],created_at=r[4]) for r in rows])
 
 def subscription_prefix(aid):
     return 'VELTRIX: ' if subscription_for(aid)['branded_replies'] else ''
