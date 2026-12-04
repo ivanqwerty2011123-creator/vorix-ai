@@ -27,6 +27,7 @@ jobs:
           node-version: '22'
       - run: node tests/test_crm_csv.cjs
       - run: node tests/test_crm_analytics.cjs
+      - run: node tests/test_crm_localization.cjs
   postgres-integration:
     runs-on: ubuntu-latest
     services:
