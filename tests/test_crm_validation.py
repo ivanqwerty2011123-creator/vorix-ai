@@ -57,3 +57,35 @@ class CrmTests(unittest.TestCase):
         with patch.object(service,'account',return_value=None):
             r=self.client.post('/api/leads',json={'name':'x'},headers=self.headers)
         self.assertEqual(r.status_code,401)
+
+    def test_workspace_settings_validate_atomically(self):
+        before=self.state()['workspace']
+        for invalid in ([],{}, {'name':'  '}, {'name':[]}, {'agent':None}, {'greeting':'x'*501}, {'tone':'other'}, {'name':'Valid','tone':[]}, {'owner_account':True}):
+            self.assertEqual(self.req('PATCH','/api/settings',invalid).status_code,400,invalid)
+            self.assertEqual(self.state()['workspace'],before)
+        self.assertEqual(self.req('PATCH','/api/settings',{'name':' Test company ','tone':'formal','greeting':''}).status_code,200)
+        after=self.state()['workspace']
+        self.assertEqual(after['name'],'Test company')
+        self.assertEqual(after['tone'],'formal')
+        self.assertEqual(after['greeting'],'')
+        self.assertEqual(self.state(self.b)['workspace'],before)
+
+    def test_flow_requires_explicit_boolean(self):
+        self.assertEqual(self.req('PATCH','/api/flows/answer',{'enabled':True}).status_code,200)
+        for invalid in ({},{'enabled':'false'},{'enabled':0},{'enabled':None},{'enabled':False,'extra':True},[]):
+            self.assertEqual(self.req('PATCH','/api/flows/answer',invalid).status_code,400)
+            self.assertTrue(next(x for x in self.state()['flows'] if x['key']=='answer')['enabled'])
+        self.assertEqual(self.req('PATCH','/api/flows/answer',{'enabled':False}).status_code,200)
+        self.assertFalse(next(x for x in self.state()['flows'] if x['key']=='answer')['enabled'])
+        self.assertTrue(next(x for x in self.state(self.b)['flows'] if x['key']=='answer')['enabled'])
+
+    def test_write_quota_is_shared_and_tenant_scoped(self):
+        with patch.object(service.time,'time',return_value=1800000010):
+            for i in range(60):
+                self.assertEqual(self.req('PATCH','/api/settings',{'name':'Test '+str(i)}).status_code,200)
+            self.assertEqual(self.req('POST','/api/leads',{'name':'Blocked'}).status_code,429)
+            self.assertEqual(self.req('PATCH','/api/flows/answer',{'enabled':False}).status_code,429)
+            self.assertEqual(self.req('PATCH','/api/settings',{'name':'Blocked'}).status_code,429)
+            self.assertEqual(self.state()['leads'],[])
+            self.assertEqual(self.state()['workspace']['name'],'Test 59')
+            self.assertEqual(self.req('POST','/api/leads',{'name':'Other tenant'},self.b).status_code,200)
