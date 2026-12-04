@@ -184,8 +184,16 @@ def budget(kind,key,period,maximum):
                 sql(c,"DELETE FROM veltrix_limits WHERE bucket LIKE ? AND CAST(substr(bucket,?,instr(substr(bucket,?),':')-1) AS INTEGER)<?" if not DATABASE_URL else "DELETE FROM veltrix_limits WHERE bucket LIKE ? AND CAST(split_part(bucket,':',2) AS BIGINT)<?", (f'{sec}:%',len(str(sec))+2,len(str(sec))+2,cutoff) if not DATABASE_URL else (f'{sec}:%',cutoff))
         return row is not None
 
+def maintenance_enabled():
+    return os.getenv('VELTRIX_MAINTENANCE_MODE')=='1'
+
 @app.before_request
 def guard():
+    if maintenance_enabled() and request.path.startswith('/api/') and request.path!='/api/health':
+        # Never acknowledge a VK callback or execute an OAuth GET during migration.
+        response,status=err('Сервис временно на обслуживании. Попробуйте позже.',503)
+        response.headers['Retry-After']='300'
+        return response,status
     if request.path == '/api/vk/messages/callback' and request.method == 'POST': return
     if not request.path.startswith('/api/'): return
     if request.method not in ('GET','HEAD'):
@@ -228,7 +236,9 @@ def pwa_worker():
     return app.response_class(PWA_WORKER, mimetype='application/javascript', headers={'Cache-Control':'no-cache','Service-Worker-Allowed':'/'})
 
 @app.get('/api/health')
-def health():return jsonify(ok=True)
+def health():
+    if maintenance_enabled():return jsonify(ok=True,maintenance=True)
+    return jsonify(ok=True)
 @app.get('/api/me')
 def me():return jsonify(authenticated=auth(),registration_open=registration_open(),identity_mail=email_enabled(),yandex_login=yandex_enabled(),recovery_available=recovery_enabled())
 
