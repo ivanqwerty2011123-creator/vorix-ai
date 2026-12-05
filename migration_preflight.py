@@ -1,5 +1,8 @@
 """Read-only migration preflight. Never logs DSNs or database row contents."""
 import os
+from pathlib import Path
+
+SUPABASE_CA = str(Path(__file__).resolve().parent / 'certs' / 'prod-ca-2021.crt')
 from urllib.parse import urlsplit, parse_qs
 
 TABLES = ['veltrix_users','veltrix_workspaces','veltrix_limits','veltrix_subscriptions','veltrix_sandbox_orders','veltrix_sandbox_payments','veltrix_sandbox_confirmation','veltrix_subscription_audit','veltrix_vk_pilot_events','veltrix_vk_links','veltrix_vk_communities','veltrix_vk_inbox','veltrix_vk_drafts','veltrix_worker_health','veltrix_vk_flows','veltrix_sessions','veltrix_verified_emails','veltrix_email_codes','veltrix_oauth_identities','veltrix_yandex_flows','veltrix_recovery_codes']
@@ -99,7 +102,7 @@ def check(source, target, connector=None, compare=False):
         import psycopg
         connector=psycopg.connect
     from psycopg import sql
-    with open_probe(connector,'source',source,connect_timeout=8) as src, open_probe(connector,'target',target,connect_timeout=8,sslmode='verify-full',sslrootcert='system') as dst:
+    with open_probe(connector,'source',source,connect_timeout=8) as src, open_probe(connector,'target',target,connect_timeout=8,sslmode='verify-full',sslrootcert=SUPABASE_CA) as dst:
         src.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
         dst.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
         src_cols=src.execute(COLUMNS).fetchall()
