@@ -23,7 +23,8 @@ def body():
 def initial():
     return dict(workspace=dict(name='Моя компания',agent='Помощник VELTRIX',tone='friendly',greeting='Здравствуйте! Чем могу помочь?'),leads=[],knowledge=[],messages=[],flows=[dict(key='answer',enabled=True),dict(key='lead',enabled=False)])
 # Owner credentials remain in Render; customer passwords are hashed.
-DATABASE_URL=os.getenv('DATABASE_URL','').strip()
+from database_backend import select_database
+DATABASE_URL,DATABASE_OPTIONS=select_database(os.environ)
 LOCAL_TEST=os.getenv('VELTRIX_LOCAL_TEST')=='1' and os.getenv('RENDER')!='true'
 if DATABASE_URL:
     import psycopg
@@ -60,7 +61,7 @@ def admin_readiness():
         multi_delivery_pilot_enabled=vk_delivery_enabled('owner',os.getenv('VK_MULTI_DELIVERY_TEST_GROUP','')))
 
 def db():
-    if DATABASE_URL:return psycopg.connect(DATABASE_URL,connect_timeout=8)
+    if DATABASE_URL:return psycopg.connect(DATABASE_URL,connect_timeout=8,**DATABASE_OPTIONS)
     c=sqlite3.connect(DB,timeout=15);c.execute('PRAGMA foreign_keys=ON');return c
 
 def sql(c,query,args=()):

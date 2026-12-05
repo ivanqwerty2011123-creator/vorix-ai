@@ -3,9 +3,12 @@
 def post_worker_init(worker):
     import app as service
     import os
+    target_active=os.getenv('VELTRIX_DATABASE_BACKEND','render').strip()=='supabase'
     if service.maintenance_enabled():
         worker.log.info('Veltrix: maintenance mode; application writers disabled')
-        if os.getenv('VELTRIX_MIGRATION_COPY')=='1':
+        if target_active:
+            worker.log.info('Veltrix: target selected; migration disabled')
+        elif os.getenv('VELTRIX_MIGRATION_COPY')=='1':
             from migration_copy import configured_copy
             worker.log.info('Veltrix: migration staging %s',configured_copy())
         elif os.getenv('VELTRIX_TARGET_DATABASE_URL'):
@@ -35,7 +38,7 @@ def post_worker_init(worker):
         except Exception:
             worker.log.warning('Veltrix: synthetic draft fixture could not be queued')
     # Read-only migration probe, never changes the active database.
-    if os.getenv('VELTRIX_TARGET_DATABASE_URL'):
+    if not target_active and os.getenv('VELTRIX_TARGET_DATABASE_URL'):
         from migration_preflight import configured_check
         worker.log.info('Veltrix: migration preflight %s',configured_check())
     start_embedded_worker(worker)
