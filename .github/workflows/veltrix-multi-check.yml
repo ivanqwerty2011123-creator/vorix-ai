@@ -2,8 +2,10 @@ name: Veltrix multi-community checks
 on:
   push:
     branches:
+      - main
       - veltrix-multi-community-onboarding
   pull_request:
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
@@ -28,6 +30,8 @@ jobs:
       - run: python -m unittest discover -s tests -p test_server_localization.py -v
       - run: python -m unittest discover -s tests -p test_browser_security.py -v
       - run: python -m unittest discover -s tests -p test_maintenance.py -v
+      - run: python -m unittest discover -s tests -p test_recovery.py -v
+      - run: python -m unittest discover -s tests -p test_startup_migration.py -v
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -39,6 +43,7 @@ jobs:
       - run: node tests/test_vk_localization.cjs
       - run: node tests/test_session_reset.cjs
       - run: node tests/test_full_ui_smoke.cjs
+      - run: node tests/test_confirm.cjs
   postgres-integration:
     runs-on: ubuntu-latest
     services:
