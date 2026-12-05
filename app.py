@@ -54,7 +54,7 @@ def admin_readiness():
         yandex_login_configured=yandex_enabled(),yandex_registration_open=yandex_registration_open(),
         gemini_key_configured=bool(os.getenv('GEMINI_API_KEY')),
         vk_identity_configured=vk_enabled(),vk_community_messaging=False,
-        multi_private_vault_ready=vk_private_vault_ready(),multi_enrollment_open=False,
+        multi_private_vault_ready=vk_private_vault_ready(),multi_enrollment_open=vk_public_ready(),
         multi_beta_enrollment_enabled=vk_private_vault_ready() and bool(vk_beta_pairs()),
         multi_queue_enabled=vk_multi_queue_enabled(),multi_drafts_enabled=vk_multi_queue_enabled() and os.getenv('VK_MULTI_DRAFTS_ENABLED')=='1',
         multi_delivery_pilot_enabled=vk_delivery_enabled('owner',os.getenv('VK_MULTI_DELIVERY_TEST_GROUP','')))
@@ -774,7 +774,7 @@ def vk_status():
         ready_counts = dict(sql(c, "SELECT i.group_id,COUNT(*) FROM veltrix_vk_inbox i JOIN veltrix_vk_drafts d ON i.event_key=d.event_key WHERE i.account_id=? AND d.status='ready' GROUP BY i.group_id",(aid,)).fetchall())
         failed_counts = dict(sql(c, "SELECT i.group_id,COUNT(*) FROM veltrix_vk_inbox i JOIN veltrix_vk_drafts d ON i.event_key=d.event_key WHERE i.account_id=? AND d.status='failed' GROUP BY i.group_id",(aid,)).fetchall())
     return jsonify(communities=[dict(group_id=x[0], confirmed=bool(x[1]), autoreply=False, queued=counts.get(x[0], 0), drafts_ready=ready_counts.get(x[0],0), drafts_failed=failed_counts.get(x[0],0)) for x in communities], connected=False,configured=vk_enabled(),oauth_enabled=vk_enabled(),
-        identity_linked=bool(identity),vk_user_id=identity[0] if identity else None,
+        public_enrollment=vk_public_ready(),identity_linked=bool(identity),vk_user_id=identity[0] if identity else None,
         group_id=identity[1] if identity else (pending[2] if pending else None),messages=[],contacts=[],
         pending_status=status,pending_vk_user_id=candidate,oauth_feedback=notice(feedback))
 @app.post('/api/vk/oauth/start')
@@ -939,7 +939,13 @@ def vk_beta_pairs():
         return frozenset()
     return frozenset(pairs)
 
+def vk_public_ready():
+    return (os.getenv('VELTRIX_PUBLIC_COMMUNITIES') == '1' and bool(DATABASE_URL)
+            and vk_multi_queue_enabled() and os.getenv('VK_MULTI_DRAFTS_ENABLED') == '1')
+
 def vk_enrollment_allowed(aid,group):
+    if vk_public_ready() and re.fullmatch(r'[0-9a-f]{32}', aid) and re.fullmatch(r'[1-9][0-9]{0,11}', group):
+        return True
     return aid=='owner' or aid+':'+group in vk_beta_pairs()
 
 @app.post('/api/vk/community/connect')
@@ -988,7 +994,7 @@ def vk_community_connect():
     except (requests.RequestException, ValueError, TypeError, KeyError):
         return err('VK не подтвердил доступ к этому сообществу. Проверьте права ключа и ID.', 403)
     secret = secrets.token_hex(16)
-    encrypted = vault.encrypt(json.dumps({'token': token, 'secret': secret, 'confirmation': confirmation}).encode()).decode('ascii')
+    encrypted = vault.encrypt(json.dumps({'token': token, 'secret': secret, 'confirmation': confirmation, 'auto_reply': vk_public_ready() and b.get('auto_reply') is True}).encode()).decode('ascii')
     with lock, tx() as c:
         if not vk_enrollment_allowed(aid,group) or not vk_private_vault_ready():
             return err('Подключение больше недоступно',403)
@@ -999,7 +1005,7 @@ def vk_community_connect():
         if not row:
             return err('Сообщество уже зарегистрировано', 409)
     return jsonify(ok=True, group_id=group, callback_url='https://vorix-ai.onrender.com/api/vk/messages/callback',
-                   callback_secret=secret, confirmed=False, autoreply=False)
+                   callback_secret=secret, confirmed=False, autoreply=vk_public_ready() and b.get('auto_reply') is True)
 
 @app.post('/api/vk/community/remove')
 def vk_community_remove():
@@ -1430,10 +1436,61 @@ def vk_draft_once(generator=None):
         if not isinstance(answer,str) or not answer.strip():
             raise ValueError('empty draft')
         encrypted=vault.encrypt(json.dumps({'text':subscription_prefix(aid)+answer[:2000],'mode':mode},ensure_ascii=False).encode()).decode('ascii')
-        return 'drafted' if vk_draft_finish(event,lease,'ready',encrypted) else 'stale'
+        if not vk_draft_finish(event,lease,'ready',encrypted):
+            return 'stale'
+        if not synthetic and vk_public_ready():
+            vk_auto_deliver(event, group, aid, msg, vault)
+        return 'drafted'
     except Exception:
         app.logger.warning('VK multi: draft processing failed')
         return 'retry'
+
+def vk_auto_deliver(event, group, aid, msg, vault):
+    # The callback secret is visible to the community administrator. Confirm
+    # the original incoming message with VK before replying to its sender.
+    with tx() as c:
+        row = sql(c, """SELECT g.credentials,d.answer FROM veltrix_vk_communities g
+            JOIN veltrix_vk_inbox i ON i.group_id=g.group_id AND i.account_id=g.account_id
+            JOIN veltrix_vk_drafts d ON d.event_key=i.event_key
+            WHERE g.group_id=? AND g.account_id=? AND g.confirmed=1 AND i.event_key=?
+            AND i.created_at>=? AND d.status='ready'""",
+            (group, aid, event, int(time.time()) - 3600)).fetchone()
+    if not row:
+        return
+    creds = json.loads(vault.decrypt(row[0].encode()))
+    if creds.get('auto_reply') is not True:
+        return
+    peer, mid = msg['peer_id'], msg['message_id']
+    if event != f'vk:{group}:{peer}:{mid}' or not budget('vk_reply',group,60,8):
+        return
+    result = vk_method(creds['token'], 'messages.getByConversationMessageId',
+                       {'peer_id':peer, 'conversation_message_ids':mid, 'group_id':group})
+    items = result.get('items', []) if isinstance(result,dict) else []
+    if len(items) != 1:
+        return
+    source = items[0]
+    if (source.get('out') != 0 or source.get('from_id') != peer or source.get('peer_id') != peer
+            or source.get('conversation_message_id') != mid or source.get('text','').strip() != msg['text']
+            or not int(time.time()) - 3600 <= source.get('date',0) <= int(time.time())):
+        return
+    answer = json.loads(vault.decrypt(row[1].encode()))['text']
+    with tx() as c:
+        claim = sql(c, """UPDATE veltrix_vk_drafts SET status='sending',updated_at=?
+            WHERE event_key=? AND status='ready' AND EXISTS (SELECT 1 FROM veltrix_vk_communities
+            WHERE group_id=? AND account_id=? AND confirmed=1 AND credentials=?) RETURNING event_key""",
+            (int(time.time()), event, group, aid, row[0])).fetchone()
+    if not claim:
+        return
+    status = 'uncertain'
+    try:
+        sent = vk_method(creds['token'], 'messages.send', {'peer_id':peer, 'message':answer,
+            'random_id':int(hashlib.sha256(event.encode()).hexdigest()[:8],16)%2147483647 or 1})
+        if type(sent) is int and sent > 0:
+            status = 'sent'
+    finally:
+        with tx() as c:
+            sql(c, "UPDATE veltrix_vk_drafts SET status=?,updated_at=? WHERE event_key=? AND status='sending'",
+                (status,int(time.time()),event))
 
 # Subscription status is read only from the server's database, not client state.
 # There is deliberately no public grant or checkout endpoint yet.

@@ -258,6 +258,23 @@ class DeliveryTests(DraftDecisionTests):
         with patch.object(service,'auth',return_value=True),patch.object(service,'account_id',return_value=aid):
             return service.app.test_client().post('/api/vk/community/drafts/send',json={'group_id':'222','event_key':'vk:222:15:42','confirm':confirm},headers={'X-Vorix-Request':'1'})
 
+    def test_public_reply_validates_inbound_and_sends_once(self):
+        self.make_drafts()
+        vault = Fernet(self.key)
+        credentials = vault.encrypt(json.dumps({'token':'test','auto_reply':True}).encode()).decode()
+        with service.tx() as c:
+            service.sql(c, "UPDATE veltrix_vk_communities SET credentials=? WHERE group_id='222'", (credentials,))
+        message = {'peer_id':15,'message_id':42,'text':'alpha message'}
+        source = dict(peer_id=15, from_id=15, out=0, conversation_message_id=42,
+                      date=int(service.time.time()), text='alpha message')
+        with patch.object(service, 'vk_method', side_effect=[
+                {'items':[dict(source, from_id=99)]}, {'items':[source]}, 100]) as vk:
+            for account in ('beta','alpha','alpha','alpha'):
+                service.vk_auto_deliver('vk:222:15:42','222',account,message,vault)
+        self.assertEqual([call.args[1] for call in vk.call_args_list],
+                         ['messages.getByConversationMessageId']*2 + ['messages.send'])
+        self.assertEqual(vk.call_args.args[2]['peer_id'],15)
+
     def test_delivery_off_by_default(self):
         with patch.dict(os.environ,{'VK_MULTI_DELIVERY_ENABLED':'0'}),patch.object(service,'vk_method') as vk:
             self.assertEqual(self.send().status_code,403)
