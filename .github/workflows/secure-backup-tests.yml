@@ -1,0 +1,18 @@
+name: Secure backup helper tests
+on:
+  pull_request:
+    paths:
+      - secure_backup.py
+      - tests/test_secure_backup.py
+      - .github/workflows/secure-backup-tests.yml
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate helper without database access or secrets
+        run: python3 -m unittest discover -s tests -p test_secure_backup.py -v
