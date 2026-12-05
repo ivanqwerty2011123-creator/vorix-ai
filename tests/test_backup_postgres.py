@@ -15,6 +15,7 @@ from unittest.mock import patch
 from cryptography.fernet import Fernet
 import app as service
 from migration_preflight import TABLES, COLUMNS, CONSTRAINTS, compare_rows
+from migration_copy import copy_locked, MigrationBlocked
 
 CI_DSN='postgresql://veltrix:ci-only@127.0.0.1:5432/veltrix_test'
 CI_SOURCE_18='postgresql://veltrix:ci-only@127.0.0.1:5433/veltrix_test'
@@ -74,6 +75,39 @@ class BackupRehearsal(unittest.TestCase):
             c.execute('INSERT INTO veltrix_oauth_identities VALUES (%s,%s,%s)',('fixture-provider','fixture-subject',aid))
             c.execute('INSERT INTO veltrix_yandex_flows VALUES (%s,%s)',('fixture-state',2))
             c.execute('INSERT INTO veltrix_recovery_codes VALUES (%s,%s)',(aid,'fixture-digest'))
+        # Rehearse the alternative server-side copy with all 21 populated tables.
+        stage_name=prefix+'_stage'
+        with psycopg.connect(CI_DSN,autocommit=True) as admin:
+            admin.execute(sql.SQL('CREATE DATABASE {}').format(sql.Identifier(stage_name)))
+            self.addCleanup(self.drop_database,CI_DSN,stage_name)
+            for role in ('anon','authenticated','service_role'):
+                if not admin.execute('SELECT 1 FROM pg_roles WHERE rolname=%s',(role,)).fetchone():
+                    admin.execute(sql.SQL('CREATE ROLE {} NOLOGIN').format(sql.Identifier(role)))
+        stage=make_conninfo(CI_DSN,dbname=stage_name)
+        with patch.object(service,'db',side_effect=lambda:psycopg.connect(stage)),patch.object(service,'schema_ready',False):
+            service.schema()
+        with psycopg.connect(stage) as b:
+            for table in TABLES:
+                name=sql.Identifier('public',table)
+                b.execute(sql.SQL('ALTER TABLE {} ENABLE ROW LEVEL SECURITY').format(name))
+                b.execute(sql.SQL('REVOKE ALL ON TABLE {} FROM PUBLIC, anon, authenticated, service_role').format(name))
+        with psycopg.connect(src) as a, psycopg.connect(stage) as b:
+            self.assertEqual(copy_locked(a,b),'copied_and_verified')
+            self.assertEqual(copy_locked(a,b),'already_matches')
+        with psycopg.connect(stage) as b:
+            b.execute('UPDATE veltrix_limits SET n=n+1')
+        with psycopg.connect(src) as a, psycopg.connect(stage) as b:
+            with self.assertRaisesRegex(MigrationBlocked,'target_not_empty_or_changed'):
+                copy_locked(a,b)
+            self.assertEqual(compare_rows(a,b),'row_mismatch')
+        with psycopg.connect(src) as a:
+            a.execute('SELECT pg_advisory_lock(748123089)')
+            try:
+                with psycopg.connect(src) as other, psycopg.connect(stage) as b:
+                    with self.assertRaisesRegex(MigrationBlocked,'source_worker_active'):
+                        copy_locked(other,b)
+            finally:
+                a.execute('SELECT pg_advisory_unlock(748123089)')
         env=dict(os.environ,PGHOST='127.0.0.1',PGPORT='5432',PGUSER='veltrix',PGPASSWORD='ci-only',PGSSLMODE='disable')
         dump_env=dict(env,PGPORT=str(source_port))
         # Existing destination schema is intentional, so restore data only.
