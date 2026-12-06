@@ -130,3 +130,9 @@ jobs:
               assert upstream.call_count==1
           print('PASS uncertain payment blocks automatic duplicate checkout')
           PY
+      - name: Restore-test private backup helper on disposable fixture
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          docker cp scripts/backup_veltrix.sh "$PG_CONTAINER:/tmp/backup_veltrix.sh"
+          docker exec --user postgres --workdir /tmp -e PGHOST=/var/run/postgresql -e PGUSER=smoke -e PGDATABASE=smoke -e PGPORT=5432 "$PG_CONTAINER" bash /tmp/backup_veltrix.sh --fixture
