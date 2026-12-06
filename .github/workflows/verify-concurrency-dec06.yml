@@ -1,0 +1,94 @@
+name: Veltrix isolated concurrency
+on:
+  push:
+    branches: ['ops/concurrency-dec06']
+permissions:
+  contents: read
+jobs:
+  concurrent-crm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: smoke
+          POSTGRES_PASSWORD: local-test-only
+          POSTGRES_DB: smoke
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U smoke -d smoke"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://smoke:local-test-only@localhost:5432/smoke
+      OWNER_EMAIL: owner@example.invalid
+      OWNER_PASSWORD: local-owner-test-only
+      SESSION_SECRET: local-test-secret-not-production-0123456789
+      PUBLIC_REGISTRATION: '1'
+      RESEND_API_KEY: fake-local-test-only
+      IDENTITY_FROM: test@example.invalid
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements.txt
+      - name: Verify parallel CRM operations and durable rate limiting
+        run: |
+          python - <<'PY'
+          import time, statistics, threading
+          from concurrent.futures import ThreadPoolExecutor
+          from unittest.mock import patch
+          import app as s
+          headers={'X-Vorix-Request':'1'}
+          password='Test-only-password-123!'
+          def call(client,method,path,body=None):
+              start=time.monotonic()
+              r=client.open(path,method=method,json=body,headers=headers)
+              assert r.status_code==200,(method,path,r.status_code)
+              return r.get_json(),(time.monotonic()-start)*1000
+          def register(i):
+              client=s.app.test_client()
+              email=f'fixture{i}@example.invalid'
+              with patch.object(s,'send_code') as mail:
+                  call(client,'POST','/api/identity/send',{'purpose':'register','email':email})
+                  code=mail.call_args.args[2]
+                  call(client,'POST','/api/register',{'email':email,'password':password,'company':f'Fixture {i}','beta_consent':'on','email_code':code})
+              return client
+          clients=[register(i) for i in range(4)]
+          barrier=threading.Barrier(4,timeout=20)
+          def independent(i):
+              client=clients[i]
+              barrier.wait()
+              times=[]
+              for j in range(10):
+                  _,elapsed=call(client,'POST','/api/leads',{'name':f'Fixture {i}-{j}','value':j})
+                  times.append(elapsed)
+              return times
+          with ThreadPoolExecutor(max_workers=4) as pool:
+              times=[t for group in pool.map(independent,range(4)) for t in group]
+          for i,client in enumerate(clients):
+              state,_=call(client,'GET','/api/state')
+              assert {r['name'] for r in state['leads']}=={f'Fixture {i}-{j}' for j in range(10)}
+          print(f'PASS: 4 accounts, 40 parallel CRM writes, no missing or cross-account leads; median {statistics.median(times):.1f} ms, max {max(times):.1f} ms')
+          copies=[s.app.test_client() for _ in range(4)]
+          for client in copies:
+              call(client,'POST','/api/login',{'email':'fixture0@example.invalid','password':password})
+          barrier=threading.Barrier(4,timeout=20)
+          def shared(i):
+              barrier.wait()
+              for j in range(5):
+                  call(copies[i],'POST','/api/leads',{'name':f'Shared {i}-{j}'})
+          with ThreadPoolExecutor(max_workers=4) as pool:
+              list(pool.map(shared,range(4)))
+          state,_=call(clients[0],'GET','/api/state')
+          assert {r['name'] for r in state['leads']}=={f'Fixture 0-{j}' for j in range(10)}|{f'Shared {i}-{j}' for i in range(4) for j in range(5)}
+          print('PASS: 4 sessions in one workspace, 20 concurrent writes, all 30 leads preserved')
+          with ThreadPoolExecutor(max_workers=4) as pool:
+              accepted=list(pool.map(lambda _:s.budget('fixture_concurrency','fixture',86400,10),range(24)))
+          assert sum(accepted)==10
+          print('PASS: atomic PostgreSQL quota, exactly 10 of 24 attempts accepted')
+          PY
