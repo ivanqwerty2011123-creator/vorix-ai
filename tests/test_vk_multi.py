@@ -386,6 +386,31 @@ class TrialAdminTests(InboxTests):
         self.assertEqual(self.trial(action='revoke').status_code,409)
         self.assertEqual(service.subscription_for(self.aid)['plan'],'pro')
 
+    def test_free_launch_disables_commercial_operations_and_preserves_entitlements(self):
+        at=int(__import__('time').time())
+        with service.tx() as c:
+            service.sql(c,'INSERT INTO veltrix_subscriptions(account_id,plan,expires_at,updated_at) VALUES (?,?,?,?)',(self.aid,'pro',at+3600,at))
+        with patch.dict(os.environ,{'VELTRIX_FREE_LAUNCH':'1','VELTRIX_PAYMENT_SANDBOX_ENABLED':'1'}):
+            for aid in (self.aid,self.other,'owner'):
+                status=service.subscription_for(aid,at)
+                self.assertEqual(status['plan'],'free')
+                self.assertTrue(status['free_launch'])
+                self.assertEqual(status['catalog'],[])
+                self.assertEqual(status['price_rub'],0)
+                self.assertFalse(status['payments_enabled'])
+                self.assertFalse(status['branded_replies'])
+                self.assertEqual(status['active_ai_daily_limit'],20)
+                self.assertEqual(status['shared_ai_daily_limit'],100)
+            self.assertFalse(service.sandbox_order_access('owner'))
+            self.assertEqual(service.vk_brand_prefix(),'')
+            self.assertEqual(self.trial(action='revoke').status_code,403)
+            with patch.object(service,'auth',return_value=True),patch.object(service,'account_id',return_value='owner'):
+                client=service.app.test_client()
+                self.assertEqual(client.get('/api/billing/sandbox/orders').status_code,403)
+                self.assertEqual(client.post('/api/billing/sandbox/checkout',json={},headers={'X-Vorix-Request':'1'}).status_code,403)
+        self.assertEqual(service.subscription_for(self.aid,at)['plan'],'pro')
+        self.assertEqual(len(service.plan_catalog()),4)
+
 class SandboxOrderTests(InboxTests):
     def setUp(self):
         super().setUp()
