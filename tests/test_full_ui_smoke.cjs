@@ -15,12 +15,12 @@ function fixture(lang,scenario){
  };
  const document={getElementById:element,documentElement:{},body:{style:{}},addEventListener:(name,fn)=>{if(!events.has(name))events.set(name,[]);events.get(name).push(fn)},querySelector:()=>null};
  const window={addEventListener:()=>{},scrollTo:()=>{},isSecureContext:false,history:{replaceState(){}}};
- const location={protocol:scenario==='offline'?'file:':'https:',href:'https://test.example.invalid/',search:'',pathname:'/'};
+ const location={protocol:scenario==='offline'?'file:':'https:',href:'https://test.example.invalid/',search:scenario==='vk-callback-error'?'?vk_login_status=error':'',pathname:'/'};
  const state={workspace:{name:'Smoke company',agent:'Smoke assistant',tone:'friendly',greeting:'Hello'},leads:[],knowledge:[],messages:[],flows:[{key:'answer',enabled:true},{key:'lead',enabled:false}],email:'smoke@example.invalid',active_sessions:1,email_verified:true,subscription:{plan:'free',free_launch:true,branded_replies:false,payments_enabled:false,catalog:[]},ai_connected:false,usage:{ai_daily:{limit:20,used:3,remaining:17,resets_at:1700006400},chat_minute:{limit:8,used:2,remaining:6,resets_at:1700000040}}};
  const fetch=async path=>{
   requests.push(path);
   if(scenario==='failure')throw new Error('test network failure');
-  const data=path==='/api/me'?{authenticated:scenario==='online'}:path==='/api/state'?state:path==='/api/vk/status'?{identity_linked:true,vk_user_id:123,communities:[],setup:{enrollment_allowed:false,storage_ready:false,queue_enabled:false,drafts_enabled:false,worker_recent:false}}:null;
+  const data=path==='/api/me'?{authenticated:scenario==='online',vk_login:scenario==='vk-callback-error'}:path==='/api/state'?state:path==='/api/vk/status'?{identity_linked:true,vk_user_id:123,communities:[],setup:{enrollment_allowed:false,storage_ready:false,queue_enabled:false,drafts_enabled:false,worker_recent:false}}:null;
   assert.ok(data,'unexpected network request '+path);
   return {ok:true,json:async()=>structuredClone(data)};
  };
@@ -68,7 +68,13 @@ async function run(lang,scenario){
   assert.ok(app().includes('global-site'));
   if(scenario==='failure')assert.ok(app().includes(lang==='ru'?'Сервер временно недоступен':'Server temporarily unavailable'));
   if(scenario==='offline')assert.equal(requests.length,0);
+  if(scenario==='vk-callback-error'){
+   assert.ok(app().includes('data-gx="vk-login"'));
+   assert.equal(element('gx-form-error').hidden,false);
+   assert.ok(element('gx-form-error').textContent.includes(lang==='ru'?'Не удалось войти через VK ID':'VK ID sign-in failed'));
+   assert.ok(!app().includes('gx-error'));
+  }
  }
  assert.deepEqual(errors,[]);
 }
-(async()=>{for(const lang of ['ru','en'])for(const scenario of ['online','guest','failure','offline'])await run(lang,scenario);console.log('Full UI startup smoke checks passed')})().catch(err=>{console.error(err);process.exitCode=1});
+(async()=>{for(const lang of ['ru','en'])for(const scenario of ['online','guest','failure','offline','vk-callback-error'])await run(lang,scenario);console.log('Full UI startup smoke checks passed')})().catch(err=>{console.error(err);process.exitCode=1});
