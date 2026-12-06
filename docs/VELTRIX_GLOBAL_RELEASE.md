@@ -3,7 +3,10 @@ Updated 2026-12-06. This is a release-readiness record, not a declaration of gen
 
 ## Verified
 - Source backup was restored in an isolated PostgreSQL instance; migration copied and compared all 21 application tables. Supabase cutover completed; Render startup reported PostgreSQL schema verified.
-- Production deploy: https://dashboard.render.com/web/srv-dc6lvtom7kps738520hg/deploys/dep-dcagbavlk1mc73a612fg
+- Production deploy after legacy connection retirement: https://dashboard.render.com/web/srv-dc6lvtom7kps738520hg/deploys/dep-dcah0td9el5s739dcc5g
+- Legacy DSN dependency removed in merged PR #62. Render startup confirms schema verified and HTTP 200 after activation. Old database itself is retained.
+- Private backup helper passed fixture pg_dump/pg_restore and checksum verification: https://github.com/ivanqwerty2011123-creator/vorix-ai/actions/runs/47622724729. Production backup still pending.
+- Supabase security advisor returned no findings; all 21 application tables have RLS and no direct anon/authenticated table grants. Migration preflight role cannot log in and has no current sessions.
 - Main integration checks: https://github.com/ivanqwerty2011123-creator/vorix-ai/actions/runs/47564304362
 - Public HTTP checks (health, no maintenance, anonymous access rejection, CSRF header, OAuth initialization with PKCE, PWA, security headers): https://github.com/ivanqwerty2011123-creator/vorix-ai/actions/runs/47621950027
 - Isolated PostgreSQL account lifecycle, tenant isolation, CRM, simulated email and AI, sandbox payment verification and duplicate prevention: https://github.com/ivanqwerty2011123-creator/vorix-ai/actions/runs/47621950044
