@@ -1491,14 +1491,28 @@ def vk_draft_once(generator=None):
 
 # Subscription status is read only from the server's database, not client state.
 # There is deliberately no public grant or checkout endpoint yet.
+def plan_catalog():
+    # Proposed monthly commercial prices; checkout remains disabled.
+    return [
+        dict(id='free',name='FREE',price_rub=0,description_ru='Знакомство с CRM и базой знаний',description_en='Explore CRM and the knowledge base',target_ai_daily=20,branded_replies=True),
+        dict(id='start',name='START',price_rub=99,description_ru='Для самозанятых и начинающего бизнеса',description_en='For freelancers and new businesses',target_ai_daily=30,branded_replies=True),
+        dict(id='pro',name='PRO',price_rub=249,description_ru='Для регулярной работы с клиентами без брендинга VK-ответов',description_en='For regular client work without VK reply branding',target_ai_daily=50,branded_replies=False),
+        dict(id='business',name='BUSINESS',price_rub=499,description_ru='Для бизнеса с повышенным объёмом обращений',description_en='For businesses with higher message volume',target_ai_daily=80,branded_replies=False),
+    ]
+
 def subscription_for(aid,at=None):
     at=int(time.time()) if at is None else at
     schema()
     with tx() as c:
         row=sql(c,'SELECT plan,expires_at FROM veltrix_subscriptions WHERE account_id=?',(aid,)).fetchone()
-    paid=bool(row and row[0]=='pro' and row[1]>at)
-    return dict(plan='pro' if paid else 'free',expires_at=row[1] if paid else None,
-                branded_replies=not paid,payments_enabled=False)
+    paid=bool(row and row[0] in ('start','pro','business') and row[1]>at)
+    plan=row[0] if paid else 'free'
+    catalog=plan_catalog()
+    current=next(p for p in catalog if p['id']==plan)
+    return dict(plan=plan,expires_at=row[1] if paid else None,
+                branded_replies=current['branded_replies'],payments_enabled=False,
+                price_rub=current['price_rub'],catalog=catalog,catalog_status='preview',
+                active_ai_daily_limit=AI_DAILY_ACCOUNT_LIMIT,shared_ai_daily_limit=AI_DAILY_GLOBAL_LIMIT)
 
 @app.get('/api/subscription')
 def subscription_status():
@@ -1535,7 +1549,7 @@ def subscription_trial():
             return err('Аккаунт не найден',404)
         old=sql(c,'SELECT plan,expires_at FROM veltrix_subscriptions WHERE account_id=?',(aid,)).fetchone()
         # Never change an existing active paid entitlement of unknown origin.
-        if old and old[0]=='pro' and old[1]>at:
+        if old and old[0] in ('start','pro','business') and old[1]>at:
             last=sql(c,"SELECT id FROM veltrix_subscription_audit WHERE account_id=? AND action='grant' AND new_expiry=? AND created_at=? LIMIT 1",(aid,old[1],sql(c,'SELECT updated_at FROM veltrix_subscriptions WHERE account_id=?',(aid,)).fetchone()[0])).fetchone()
             if not last:
                 return err('Действующая подписка не является тестовой',409)
