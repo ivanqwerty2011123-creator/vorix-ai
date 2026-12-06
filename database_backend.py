@@ -5,6 +5,9 @@ from migration_preflight import SUPABASE_CA
 def select_database(env):
     source = env.get("DATABASE_URL", "").strip()
     backend = env.get("VELTRIX_DATABASE_BACKEND", "render").strip()
+    retired = env.get("VELTRIX_LEGACY_SOURCE_RETIRED") == "1"
+    if retired and backend != "supabase":
+        raise RuntimeError("Retired legacy database cannot be selected")
     if backend == "render":
         return source, {}
     if backend != "supabase":
@@ -15,7 +18,7 @@ def select_database(env):
         raise RuntimeError("Disable migration copy before cutover")
     target = env.get("VELTRIX_TARGET_DATABASE_URL", "").strip()
     try:
-        if not source:
+        if not source and not retired:
             raise ValueError("Missing source")
         validate_project(source, target)
     except Exception:
