@@ -37,3 +37,25 @@ class BrowserSecurityTests(unittest.TestCase):
             self.assertEqual(r.headers['Strict-Transport-Security'],'max-age=31536000')
             self.assertEqual(r.headers['X-Frame-Options'],'DENY')
             self.assertIn('camera=()',r.headers['Permissions-Policy'])
+
+    def test_public_registration_requires_confirmed_sender_in_production(self):
+        env={'RENDER':'true','PUBLIC_REGISTRATION':'1','IDENTITY_FROM':'VELTRIX <onboarding@resend.dev>','VELTRIX_MAIL_DELIVERY_VERIFIED':'0'}
+        with patch.object(service,'email_enabled',return_value=True), patch.dict('os.environ',env):
+            self.assertFalse(service.registration_open())
+            with patch.dict('os.environ',{'VELTRIX_MAIL_DELIVERY_VERIFIED':'1'}):
+                self.assertFalse(service.registration_open())
+            with patch.dict('os.environ',{'IDENTITY_FROM':'VELTRIX <identity@example.com>'}):
+                self.assertFalse(service.registration_open())
+                with patch.dict('os.environ',{'VELTRIX_MAIL_DELIVERY_VERIFIED':'1'}):
+                    self.assertTrue(service.registration_open())
+                    with patch.dict('os.environ',{'PUBLIC_REGISTRATION':'0'}):
+                        self.assertFalse(service.registration_open())
+
+    def test_unconfirmed_production_registration_is_rejected(self):
+        with patch.object(service,'email_enabled',return_value=True), patch.dict('os.environ',{'RENDER':'true','PUBLIC_REGISTRATION':'1','IDENTITY_FROM':'identity@example.com','VELTRIX_MAIL_DELIVERY_VERIFIED':'0'}):
+            for path,payload in (('/api/register',{}),('/api/identity/send',{'purpose':'register','email':'new@example.com'})):
+                with patch.object(service,'budget') as budget, patch.object(service,'send_code') as send:
+                    r=self.client.post(path,json=payload,headers={'X-Vorix-Request':'1'})
+                    self.assertEqual(r.status_code,503)
+                    budget.assert_not_called()
+                    send.assert_not_called()
