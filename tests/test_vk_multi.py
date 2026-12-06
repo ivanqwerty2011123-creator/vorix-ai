@@ -437,6 +437,26 @@ class VKLoginTests(unittest.TestCase):
         with service.tx() as c:
             self.assertEqual(service.sql(c,'SELECT COUNT(*) FROM veltrix_oauth_identities').fetchone()[0],0)
 
+    def test_public_registration_cap_does_not_block_existing_identity(self):
+        at=int(__import__('time').time())
+        bucket=f'86400:{at//86400}:vk_registration:global'
+        with patch.dict(os.environ,{'VK_LOGIN_PUBLIC_REGISTRATION':'1'}):
+            state=self.start()
+            with patch.object(service,'vk_login_profile',return_value=('12345:99','new@example.invalid')):
+                self.assertEqual(self.callback(state).location,'/')
+            self.client.post('/api/logout',json={},headers=self.headers)
+            with service.tx() as c:
+                service.sql(c,'UPDATE veltrix_limits SET n=? WHERE bucket=?',(30,bucket))
+            state=self.start()
+            with patch.object(service,'vk_login_profile',return_value=('12345:100','other@example.invalid')):
+                self.assertIn('vk_login_status=error',self.callback(state).location)
+            self.assertFalse(self.client.get('/api/me').json['authenticated'])
+            state=self.start()
+            with patch.object(service,'vk_login_profile',return_value=('12345:99','new@example.invalid')):
+                self.assertEqual(self.callback(state).location,'/')
+            with service.tx() as c:
+                self.assertEqual(service.sql(c,'SELECT COUNT(*) FROM veltrix_users').fetchone()[0],1)
+
     def test_provider_identity_mismatch_rejected(self):
         token=Mock(status_code=200)
         token.json.return_value={'access_token':'fixture-token','state':'fixture-state','user_id':99}
