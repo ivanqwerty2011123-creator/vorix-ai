@@ -109,3 +109,20 @@ class ChatTests(unittest.TestCase):
             self.assertEqual(service.usage_for('a'*32,(at//86400+1)*86400)['ai_daily']['used'],0)
         with patch.object(service,'account',return_value=None):
             self.assertEqual(service.app.test_client().get('/api/usage').status_code,401)
+
+    def test_four_plan_catalog_and_expiration(self):
+        catalog=service.plan_catalog()
+        self.assertEqual([(p['id'],p['price_rub']) for p in catalog],[('free',0),('start',99),('pro',249),('business',499)])
+        at=1700000000
+        service.schema()
+        for plan in ('start','pro','business'):
+            with service.tx() as c:
+                service.sql(c,'INSERT INTO veltrix_subscriptions(account_id,plan,expires_at,updated_at) VALUES (?,?,?,?) ON CONFLICT(account_id) DO UPDATE SET plan=excluded.plan,expires_at=excluded.expires_at',('a'*32,plan,at+60,at))
+            active=service.subscription_for('a'*32,at)
+            self.assertEqual(active['plan'],plan)
+            self.assertEqual(active['branded_replies'],plan=='start')
+            self.assertFalse(active['payments_enabled'])
+            self.assertEqual(active['active_ai_daily_limit'],20)
+            self.assertEqual(active['shared_ai_daily_limit'],100)
+            self.assertEqual(service.subscription_for('a'*32,at+60)['plan'],'free')
+            self.assertEqual(service.subscription_for('b'*32,at)['plan'],'free')
