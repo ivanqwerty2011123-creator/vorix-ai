@@ -344,6 +344,82 @@ class SubscriptionTests(InboxTests):
             self.assertEqual(client.post('/api/subscription',json={'plan':'pro'},headers={'X-Vorix-Request':'1'}).status_code,404)
             self.assertEqual(client.get('/api/subscription').json['plan'],'free')
 
+class VKLoginTests(unittest.TestCase):
+    def setUp(self):
+        self.temp=tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        for p in (patch.multiple(service,DATABASE_URL='',DB=self.temp.name+'/test.sqlite3',schema_ready=False,LOCAL_TEST=True),
+                  patch.dict(os.environ,{'OWNER_EMAIL':'owner@example.invalid','OWNER_PASSWORD':'test-only-password','SESSION_SECRET':'test-secret-not-production-0123456789','VK_CLIENT_ID':'12345','VK_REDIRECT_URI':'https://vorix-ai.onrender.com/api/vk/callback','VK_LOGIN_ENABLED':'1','VK_LOGIN_PUBLIC_REGISTRATION':'0','VK_LOGIN_TEST_EMAILS':'fixture@example.invalid'})):
+            p.start()
+            self.addCleanup(p.stop)
+        self.client=service.app.test_client()
+        self.headers={'X-Vorix-Request':'1'}
+
+    def start(self,client=None):
+        from urllib.parse import urlsplit,parse_qs
+        client=client or self.client
+        r=client.post('/api/vk/login/start',json={'beta_consent':True},headers=self.headers)
+        self.assertEqual(r.status_code,200)
+        url=urlsplit(r.json['authorize_url'])
+        self.assertEqual((url.scheme,url.netloc,url.path),('https','id.vk.ru','/authorize'))
+        q=parse_qs(url.query)
+        self.assertEqual(q['code_challenge_method'],['s256'])
+        self.assertIn('email',q['scope'][0].split())
+        return q['state'][0]
+
+    def callback(self,state,client=None):
+        return (client or self.client).get('/api/vk/callback',query_string={'state':state,'code':'fixture-code','device_id':'fixture-device'})
+
+    def test_feature_flag_and_consent(self):
+        self.assertEqual(self.client.post('/api/vk/login/start',json={'beta_consent':True}).status_code,403)
+        self.assertEqual(self.client.post('/api/vk/login/start',json={},headers=self.headers).status_code,400)
+        with patch.dict(os.environ,{'VK_LOGIN_ENABLED':'0'}):
+            self.assertFalse(self.client.get('/api/me').json['vk_login'])
+            self.assertEqual(self.client.post('/api/vk/login/start',json={'beta_consent':True},headers=self.headers).status_code,503)
+
+    def test_login_registration_repeat_and_browser_binding(self):
+        state=self.start()
+        self.assertTrue(state.startswith('l_'))
+        with patch.object(service,'vk_login_profile',return_value=('12345:99','fixture@example.invalid')) as profile:
+            self.assertIn('vk_login_status=error',self.callback(state,service.app.test_client()).location)
+            profile.assert_not_called()
+            self.assertEqual(self.callback(state).location,'/')
+            self.assertTrue(self.client.get('/api/me').json['authenticated'])
+            self.assertEqual(self.client.get('/api/state').json['email'],'fixture@example.invalid')
+            self.client.post('/api/logout',json={},headers=self.headers)
+            with self.client.session_transaction() as sess:sess['vk_login_state']=state
+            self.assertIn('vk_login_status=error',self.callback(state).location)
+            profile.assert_called_once()
+            state2=self.start()
+            self.assertEqual(self.callback(state2).location,'/')
+        with service.tx() as c:
+            self.assertEqual(service.sql(c,'SELECT COUNT(*) FROM veltrix_users').fetchone()[0],1)
+            self.assertEqual(service.sql(c,'SELECT COUNT(*) FROM veltrix_oauth_identities WHERE provider=?',('vk',)).fetchone()[0],1)
+            self.assertEqual(service.sql(c,'SELECT COUNT(*) FROM veltrix_verified_emails').fetchone()[0],0)
+
+    def test_closed_registration_and_existing_email_not_linked(self):
+        state=self.start()
+        with patch.object(service,'vk_login_profile',return_value=('12345:99','not-allowed@example.invalid')):
+            self.assertIn('vk_login_status=error',self.callback(state).location)
+        with service.tx() as c:
+            service.sql(c,'INSERT INTO veltrix_users(id,email,password_hash,created_at) VALUES (?,?,?,?)',('a'*32,'fixture@example.invalid','not-a-password','test'))
+            service.vk_write_link(c,'a'*32,'99','222')
+        state=self.start()
+        with patch.object(service,'vk_login_profile',return_value=('12345:99','fixture@example.invalid')):
+            self.assertIn('vk_login_status=error',self.callback(state).location)
+        self.assertFalse(self.client.get('/api/me').json['authenticated'])
+        with service.tx() as c:
+            self.assertEqual(service.sql(c,'SELECT COUNT(*) FROM veltrix_oauth_identities').fetchone()[0],0)
+
+    def test_provider_identity_mismatch_rejected(self):
+        token=Mock(status_code=200)
+        token.json.return_value={'access_token':'fixture-token','state':'fixture-state','user_id':99}
+        info=Mock(status_code=200)
+        info.json.return_value={'user':{'user_id':100,'email':'fixture@example.invalid'}}
+        with patch.object(service.requests,'post',side_effect=[token,info]):
+            with self.assertRaises(ValueError):
+                service.vk_login_profile('fixture-code','fixture-device','fixture-state','fixture-verifier')
+
 class TrialAdminTests(InboxTests):
     def setUp(self):
         super().setUp()
