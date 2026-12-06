@@ -813,7 +813,9 @@ def vk_login_enabled():
 def vk_login_registration_open():
     return vk_login_enabled() and os.getenv('VK_LOGIN_PUBLIC_REGISTRATION')=='1'
 
-def vk_login_failure():
+def vk_login_failure(reason='rejected'):
+    # Fixed internal reason codes only, never provider data, email, state or tokens.
+    app.logger.info('VELTRIX VK ID login rejected: %s',reason)
     return redirect('/?vk_login_status=error',303)
 
 @app.post('/api/vk/login/start')
@@ -857,16 +859,16 @@ def vk_login_profile(code,device,state,verifier):
     return client+':'+uid,email if valid_email(email) else ''
 
 def vk_login_callback(state):
-    if not vk_login_enabled() or auth() or not re.fullmatch(r'l_[A-Za-z0-9_-]{43}',state):return vk_login_failure()
+    if not vk_login_enabled() or auth() or not re.fullmatch(r'l_[A-Za-z0-9_-]{43}',state):return vk_login_failure('invalid_context')
     expected=session.get('vk_login_state','')
-    if not isinstance(expected,str) or not hmac.compare_digest(expected.encode(),state.encode()):return vk_login_failure()
+    if not isinstance(expected,str) or not hmac.compare_digest(expected.encode(),state.encode()):return vk_login_failure('state_mismatch')
     session.pop('vk_login_state',None)
     flow=vk_hash(state)
     with tx() as c:
         row=sql(c,"DELETE FROM veltrix_vk_flows WHERE flow_hash=? AND account_id=? AND status='login_waiting' AND expires>=? RETURNING verifier",(flow,'guest:'+flow,int(time.time()))).fetchone()
-    if not row or request.args.get('error'):return vk_login_failure()
+    if not row or request.args.get('error'):return vk_login_failure('expired_or_cancelled')
     code=request.args.get('code','');device=request.args.get('device_id','')
-    if not code or not device or len(code)>4096 or len(device)>1024:return vk_login_failure()
+    if not code or not device or len(code)>4096 or len(device)>1024:return vk_login_failure('missing_parameters')
     try:subject,email=vk_login_profile(code,device,state,row[0])
     except (requests.RequestException,ValueError,TypeError,AttributeError,KeyError):
         app.logger.warning('VELTRIX VK ID login exchange failed')
@@ -875,12 +877,14 @@ def vk_login_callback(state):
         linked=sql(c,'SELECT u.id,u.email FROM veltrix_oauth_identities i JOIN veltrix_users u ON u.id=i.account_id WHERE i.provider=? AND i.subject=?'+(' FOR UPDATE' if DATABASE_URL else ''),('vk',subject)).fetchone()
         if linked:
             uid,stored_email=linked
-            if uid=='owner' or stored_email==owner():return vk_login_failure()
+            if uid=='owner' or stored_email==owner():return vk_login_failure('protected_account')
         else:
             allowed={item.strip().lower() for item in os.getenv('VK_LOGIN_TEST_EMAILS','').split(',') if item.strip()}
-            if not email or email==owner() or (not vk_login_registration_open() and email not in allowed):return vk_login_failure()
+            if not email:return vk_login_failure('email_unavailable')
+            if email==owner():return vk_login_failure('protected_account')
+            if not vk_login_registration_open() and email not in allowed:return vk_login_failure('registration_closed')
             # A matching email or CRM VK link is not proof of account ownership.
-            if sql(c,'SELECT id FROM veltrix_users WHERE email=?',(email,)).fetchone():return vk_login_failure()
+            if sql(c,'SELECT id FROM veltrix_users WHERE email=?',(email,)).fetchone():return vk_login_failure('existing_account')
             if sql(c,'SELECT 1 FROM veltrix_oauth_identities WHERE provider=? AND subject=?',('vk',subject)).fetchone():return vk_login_failure()
             uid=uuid.uuid4().hex;stored_email=email
             inserted=sql(c,'INSERT INTO veltrix_users(id,email,password_hash,created_at) VALUES (?,?,?,?) ON CONFLICT(email) DO NOTHING RETURNING id',(uid,email,generate_password_hash(secrets.token_urlsafe(48),method='scrypt'),now())).fetchone()
@@ -892,6 +896,7 @@ def vk_login_callback(state):
             sql(c,'INSERT INTO veltrix_workspaces(account_id,data) VALUES (?,?)',(uid,json.dumps(initial(),ensure_ascii=False)))
         sid=sign_in(c,uid,stored_email)
     set_session(sid)
+    app.logger.info('VELTRIX VK ID login succeeded')
     return redirect('/',303)
 
 def vk_pending_state():
