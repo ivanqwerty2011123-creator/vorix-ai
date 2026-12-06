@@ -4,7 +4,7 @@ const html=fs.readFileSync('VORIX_AI_2_1_Pure_Mono.html','utf8');
 const lines=html.split('\n');
 const prefixes=['const vxLabels=','const vxLabel=','const tr=','function agentView(','function flowsView(','function kbView(','function kbModal(','function settingsView(','function identitySettings('];
 const code=prefixes.map(p=>{const l=lines.find(x=>x.startsWith(p));assert.ok(l,p);return l}).join('\n');
-const ctx=vm.createContext({gxLang:'en',e:x=>String(x),icon:()=>'',heading:()=>'',actionBtn:()=>'',empty:()=>'',mode:'online',chatBusy:false,kbSearch:'',data:{workspace:{name:'Моя компания',agent:'Agent',tone:'friendly',greeting:'Привет'},knowledge:[{id:'one',question:'Русский вопрос',answer:'Ответ'}],messages:[],flows:[{key:'answer',enabled:true}],leads:[],ai_connected:true,active_sessions:1,email_verified:false,owner_account:false,identity_mail:false},subscriptionSettings:()=>'',sandboxBillingSettings:()=>'',recoverySettings:()=>'',gxCodeFields:()=>'',displayModal:(...args)=>{ctx.modal=args}});
+const ctx=vm.createContext({gxLang:'en',e:x=>String(x),icon:()=>'',heading:()=>'',actionBtn:()=>'',empty:()=>'',mode:'online',chatBusy:false,kbSearch:'',data:{workspace:{name:'Моя компания',agent:'Agent',tone:'friendly',greeting:'Привет'},knowledge:[{id:'one',question:'Русский вопрос',answer:'Ответ'}],messages:[],flows:[{key:'answer',enabled:true}],leads:[],ai_connected:true,active_sessions:1,email_verified:false,owner_account:false,identity_mail:false},subscriptionSettings:()=>'',usageSettings:()=>'',sandboxBillingSettings:()=>'',recoverySettings:()=>'',gxCodeFields:()=>'',displayModal:(...args)=>{ctx.modal=args}});
 vm.runInContext(code,ctx);
 const render=x=>vm.runInContext(x,ctx);
 assert.ok(render('agentView()').includes('Internal chat'));
