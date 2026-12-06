@@ -344,6 +344,32 @@ class SubscriptionTests(InboxTests):
             self.assertEqual(client.post('/api/subscription',json={'plan':'pro'},headers={'X-Vorix-Request':'1'}).status_code,404)
             self.assertEqual(client.get('/api/subscription').json['plan'],'free')
 
+class VKReadinessTests(InboxTests):
+    def status(self,aid):
+        with patch.object(service,'auth',return_value=True),patch.object(service,'account_id',return_value=aid):
+            r=service.app.test_client().get('/api/vk/status')
+            self.assertEqual(r.status_code,200)
+            return r.json
+
+    def test_setup_scoped_and_closed_by_default(self):
+        with patch.dict(os.environ,{'VK_CLOSED_BETA_ENABLED':'0','VK_MULTI_PRIVATE_VAULT_READY':'0','VK_MULTI_QUEUE_ENABLED':'0'}):
+            a=self.status('alpha')
+            self.assertEqual([x['group_id'] for x in a['communities']],['222'])
+            self.assertFalse(a['setup']['enrollment_allowed'])
+            self.assertFalse(a['setup']['storage_ready'])
+            self.assertFalse(a['setup']['queue_enabled'])
+            self.assertFalse(a['communities'][0]['receiving'])
+            self.assertFalse(a['communities'][0]['delivery_available'])
+            self.assertTrue(self.status('owner')['setup']['enrollment_allowed'])
+            self.assertNotIn('credentials',str(a))
+
+    def test_setup_reports_only_own_allowlist_membership(self):
+        aid='a'*32
+        with patch.dict(os.environ,{'VK_CLOSED_BETA_ENABLED':'1','VK_CLOSED_BETA_PAIRS':aid+':222'}):
+            self.assertTrue(self.status(aid)['setup']['enrollment_allowed'])
+            self.assertFalse(self.status('b'*32)['setup']['enrollment_allowed'])
+            self.assertNotIn(aid,str(self.status('b'*32)))
+
 class VKLoginTests(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory()
