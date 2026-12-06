@@ -1,0 +1,138 @@
+name: Veltrix isolated account lifecycle
+on:
+  push:
+    branches: ['ops/verify-live-dec06']
+permissions:
+  contents: read
+jobs:
+  account:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: smoke
+          POSTGRES_PASSWORD: local-test-only
+          POSTGRES_DB: smoke
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U smoke -d smoke"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://smoke:local-test-only@localhost:5432/smoke
+      OWNER_EMAIL: owner@example.invalid
+      OWNER_PASSWORD: local-owner-test-only
+      SESSION_SECRET: local-test-secret-not-production-0123456789
+      PUBLIC_REGISTRATION: '1'
+      RESEND_API_KEY: fake-local-test-only
+      IDENTITY_FROM: test@example.invalid
+      GEMINI_API_KEY: fake-local-test-only
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements.txt
+      - name: Verify two independent accounts and CRM lifecycle
+        run: |
+          python - <<'PY'
+          from unittest.mock import patch
+          import requests
+          import app as s
+          headers={'X-Vorix-Request':'1'}
+          password='Test-only-password-123!'
+          def call(client,method,path,body=None,expected=200):
+              r=client.open(path,method=method,json=body,headers=headers)
+              assert r.status_code==expected,(method,path,r.status_code)
+              return r.get_json()
+          def register(client,email,company):
+              with patch.object(s,'send_code') as mail:
+                  call(client,'POST','/api/identity/send',{'purpose':'register','email':email})
+                  mail.assert_called_once()
+                  code=mail.call_args.args[2]
+                  call(client,'POST','/api/register',{'email':email,'password':password,'company':company,'beta_consent':'on','email_code':code})
+              assert call(client,'GET','/api/me')['authenticated']
+          a,b=s.app.test_client(),s.app.test_client()
+          register(a,'alpha@example.invalid','Alpha')
+          register(b,'beta@example.invalid','Beta')
+          print('PASS registration and sessions with mocked mail delivery')
+          call(a,'POST','/api/leads',{'name':'Synthetic lead','value':25})
+          lead=call(a,'GET','/api/state')['leads'][0]
+          assert call(b,'GET','/api/state')['leads']==[]
+          call(b,'PATCH','/api/leads/'+lead['id'],{'name':'Unauthorized'},404)
+          call(a,'PATCH','/api/leads/'+lead['id'],{'status':'won'})
+          assert call(a,'GET','/api/state')['leads'][0]['status']=='won'
+          print('PASS authenticated CRM and tenant isolation')
+          call(a,'POST','/api/knowledge',{'question':'opening hours','answer':'Nine to five'})
+          with patch.object(s,'gemini',return_value='Synthetic AI response') as ai:
+              first=call(a,'POST','/api/chat',{'message':'Hello','request_id':'a'*32})
+              replay=call(a,'POST','/api/chat',{'message':'Hello','request_id':'a'*32})
+              assert first['reply']=='Synthetic AI response' and replay['replayed']
+              ai.assert_called_once()
+          with patch.object(s,'gemini',side_effect=requests.Timeout):
+              fallback=call(a,'POST','/api/chat',{'message':'opening hours','request_id':'b'*32})
+              assert fallback['reply']=='Nine to five' and fallback['ai_error']
+          assert call(b,'GET','/api/state')['messages']==[]
+          print('PASS mocked AI, deduplication and timeout fallback')
+          assert call(a,'GET','/api/subscription')['payments_enabled'] is False
+          call(a,'POST','/api/logout',{})
+          call(a,'GET','/api/state',expected=401)
+          call(a,'POST','/api/login',{'email':'alpha@example.invalid','password':password})
+          assert call(a,'GET','/api/state')['leads'][0]['id']==lead['id']
+          call(a,'DELETE','/api/leads/'+lead['id'])
+          assert call(a,'GET','/api/state')['leads']==[]
+          print('PASS logout, password login, persistence and lead deletion')
+          import os, uuid
+          from unittest.mock import Mock
+          os.environ.update(VELTRIX_PAYMENT_SANDBOX_ENABLED='1',VELTRIX_YOOKASSA_TEST_ENABLED='1',YOOKASSA_TEST_SHOP_ID='12345',YOOKASSA_TEST_SECRET='test_local_only_123')
+          owner=s.app.test_client()
+          call(owner,'POST','/api/login',{'email':'owner@example.invalid','password':'local-owner-test-only'})
+          order=str(uuid.uuid4()); pid=str(uuid.uuid4())
+          call(a,'POST','/api/billing/sandbox/orders',{'confirm_test':True,'order_id':order},403)
+          payload={'confirm_test':True,'order_id':order}
+          initial=call(owner,'POST','/api/billing/sandbox/orders',payload)
+          again=call(owner,'POST','/api/billing/sandbox/orders',payload)
+          assert initial['order_id']==again['order_id'] and initial['amount']=='100.00'
+          payment={'id':pid,'test':True,'status':'succeeded','paid':True,'amount':{'value':'100.00','currency':'RUB'},'metadata':{'order_id':order}}
+          def response(data):
+              r=Mock(status_code=200);r.json.return_value=data;return r
+          def fake_provider(method,url,**kwargs):
+              if url.endswith('/me'): return response({'test':True,'account_id':'12345'})
+              if method=='POST' and url.endswith('/payments'):
+                  assert kwargs['headers']['Idempotence-Key']==order
+                  return response(payment)
+              if method=='GET' and url.endswith('/payments/'+pid):return response(payment)
+              raise AssertionError('Unexpected mocked provider call')
+          with patch('billing_yookassa.requests.request',side_effect=fake_provider) as upstream:
+              checkout=call(owner,'POST','/api/billing/sandbox/checkout',payload)
+              assert checkout['test'] and not checkout['subscription_activated']
+              call(owner,'POST','/api/billing/sandbox/checkout',payload,409)
+              assert upstream.call_count==2
+              payment['amount']['value']='999.00'
+              call(owner,'POST','/api/billing/sandbox/verify',{'order_id':order},502)
+              payment['amount']['value']='100.00'
+              for _ in range(2):
+                  verified=call(owner,'POST','/api/billing/sandbox/verify',{'order_id':order})
+                  assert verified['verified'] and not verified['subscription_activated'] and not verified['payment_charged']
+          listing=call(owner,'GET','/api/billing/sandbox/orders')
+          assert len(listing['orders'])==1 and listing['orders'][0]['status']=='verified_test'
+          assert call(owner,'GET','/api/subscription')['plan']=='free'
+          print('PASS sandbox order lifecycle, duplicate checkout rejection, amount verification and no entitlement activation')
+          second={'confirm_test':True,'order_id':str(uuid.uuid4())}
+          call(owner,'POST','/api/billing/sandbox/orders',second)
+          with patch('billing_yookassa.requests.request',side_effect=requests.Timeout) as upstream:
+              call(owner,'POST','/api/billing/sandbox/checkout',second,502)
+              call(owner,'POST','/api/billing/sandbox/checkout',second,409)
+              assert upstream.call_count==1
+          print('PASS uncertain payment blocks automatic duplicate checkout')
+          PY
+      - name: Restore-test private backup helper on disposable fixture
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          docker cp scripts/backup_veltrix.sh "$PG_CONTAINER:/tmp/backup_veltrix.sh"
+          docker exec --user postgres --workdir /tmp -e PGHOST=/var/run/postgresql -e PGUSER=smoke -e PGDATABASE=smoke -e PGPORT=5432 "$PG_CONTAINER" bash /tmp/backup_veltrix.sh --fixture

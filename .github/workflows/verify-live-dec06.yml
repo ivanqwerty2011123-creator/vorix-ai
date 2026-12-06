@@ -1,0 +1,85 @@
+name: Veltrix live smoke check
+on:
+  push:
+    branches: ['ops/verify-live-dec06']
+permissions:
+  contents: read
+jobs:
+  public-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Check public health and registration flags
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json, urllib.request, urllib.error
+          base = 'https://vorix-ai.onrender.com'
+          def get(path):
+              req = urllib.request.Request(base + path, headers={'User-Agent':'Veltrix-Release-Smoke/1.0','Accept':'application/json'})
+              with urllib.request.urlopen(req, timeout=75) as r:
+                  return r.status, json.load(r)
+          status, health = get('/api/health')
+          print('Health:', status, 'ok:', health.get('ok'), 'maintenance:', health.get('maintenance', False))
+          assert status == 200 and health.get('ok') is True and not health.get('maintenance')
+          status, me = get('/api/me')
+          print('Identity:', status, {k: me.get(k) for k in ('authenticated','registration_open','identity_mail','yandex_login','recovery_available')})
+          assert status == 200 and me.get('authenticated') is False
+          assert me.get('registration_open') is False, 'Unverified signup must remain closed'
+          assert me.get('yandex_login') is True, 'Yandex login initialization unavailable'
+          print('Public email signup closed; Yandex login remains configured')
+          try:
+              get('/api/state')
+          except urllib.error.HTTPError as e:
+              print('Anonymous protected route:', e.code)
+              assert e.code == 401
+          else:
+              raise AssertionError('Protected route unexpectedly accessible')
+          import urllib.parse, http.cookiejar
+          jar = http.cookiejar.CookieJar()
+          opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
+          def post(path, payload, custom=True):
+              headers={'Content-Type':'application/json','User-Agent':'Veltrix-Release-Smoke/1.0','Accept':'application/json'}
+              if custom: headers['X-Vorix-Request']='1'
+              request=urllib.request.Request(base+path,data=json.dumps(payload).encode(),headers=headers)
+              try:
+                  with opener.open(request,timeout=45) as response:
+                      return response.status,json.load(response)
+              except urllib.error.HTTPError as error:
+                  return error.code,{}
+          for path,payload in (('/api/register',{}),('/api/identity/send',{'purpose':'register','email':'smoke@example.invalid'})):
+              status,_=post(path,payload)
+              assert status==503,(path,status)
+              print('Registration guard:',path,status)
+          status,_=post('/api/yandex/start',{'beta_consent':True},False)
+          print('Missing CSRF header:',status)
+          assert status==403
+          status,result=post('/api/yandex/start',{'beta_consent':True})
+          url=urllib.parse.urlsplit(result.get('url',''))
+          query=urllib.parse.parse_qs(url.query)
+          assert status==200 and url.scheme=='https' and url.hostname=='oauth.yandex.ru'
+          assert query.get('redirect_uri')==[base+'/api/yandex/callback']
+          assert query.get('code_challenge_method')==['S256'] and query.get('state') and query.get('code_challenge')
+          assert any(cookie.secure and cookie.has_nonstandard_attr('HttpOnly') for cookie in jar)
+          print('Yandex OAuth initialization:',status,'redirect URI and PKCE verified; secure session cookie')
+          status,manifest=get('/manifest.webmanifest')
+          assert status==200 and manifest.get('name')=='VELTRIX'
+          print('PWA manifest:',status)
+          for path in ('/api/admin/readiness','/api/vk/status','/api/vk/community/drafts','/api/admin/vk/worker-health','/api/subscription','/api/billing/sandbox/orders'):
+              try:
+                  get(path)
+              except urllib.error.HTTPError as error:
+                  assert error.code==401, (path,error.code)
+                  print('Private route protected:',path,error.code)
+              else:
+                  raise AssertionError('Anonymous access: '+path)
+          for path in ('/api/workspace/export','/api/chat','/api/vk/community/drafts/send','/api/billing/sandbox/checkout','/api/admin/subscriptions/trial'):
+              status,_=post(path,{})
+              assert status==401,(path,status)
+              print('Private action protected:',path,status)
+          with urllib.request.urlopen(base+'/api/health',timeout=30) as response:
+              for header,expected in {'X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Referrer-Policy':'no-referrer','Cache-Control':'no-store'}.items():
+                  assert response.headers.get(header)==expected,header
+              assert 'max-age=' in response.headers.get('Strict-Transport-Security','')
+          print('Production security headers: verified')
+          PY
