@@ -24,8 +24,8 @@ jobs:
           age-keygen -o "$RUNNER_TEMP/fixture.agekey"
           export VELTRIX_BACKUP_AGE_RECIPIENT="$(age-keygen -y "$RUNNER_TEMP/fixture.agekey")"
           export VELTRIX_BACKUP_ENCRYPTED_HOST_ACK=1
-          export RCLONE_CONFIG_VELTRIX_OFFSITE_TYPE=alias
-          export RCLONE_CONFIG_VELTRIX_OFFSITE_REMOTE="$RUNNER_TEMP/offsite"
+          export RCLONE_CONFIG="$RUNNER_TEMP/fixture-rclone.conf"
+          rclone config create veltrix-offsite alias remote "$RUNNER_TEMP/offsite" >/dev/null
           bash -n scripts/backup_cloud.sh scripts/backup_upload.sh
           bash scripts/backup_upload.sh "$dir"
           archive="$RUNNER_TEMP/offsite/VELTRIX-backups/veltrix-fixture.tar.age"
