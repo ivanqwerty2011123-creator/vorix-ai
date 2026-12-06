@@ -25,6 +25,9 @@ jobs:
           status, me = get('/api/me')
           print('Identity:', status, {k: me.get(k) for k in ('authenticated','registration_open','identity_mail','yandex_login','recovery_available')})
           assert status == 200 and me.get('authenticated') is False
+          assert me.get('registration_open') is False, 'Unverified signup must remain closed'
+          assert me.get('yandex_login') is True, 'Yandex login initialization unavailable'
+          print('Public email signup closed; Yandex login remains configured')
           try:
               get('/api/state')
           except urllib.error.HTTPError as e:
@@ -44,6 +47,10 @@ jobs:
                       return response.status,json.load(response)
               except urllib.error.HTTPError as error:
                   return error.code,{}
+          for path,payload in (('/api/register',{}),('/api/identity/send',{'purpose':'register','email':'smoke@example.invalid'})):
+              status,_=post(path,payload)
+              assert status==503,(path,status)
+              print('Registration guard:',path,status)
           status,_=post('/api/yandex/start',{'beta_consent':True},False)
           print('Missing CSRF header:',status)
           assert status==403
