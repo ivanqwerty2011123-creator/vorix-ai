@@ -1,0 +1,24 @@
+name: VELTRIX Android test APK
+on:
+  push:
+    branches: ['android/veltrix-apk-v1']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Android SDK 35 components
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - name: Build and verify signed APK
+        run: bash android/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VELTRIX-Android-beta
+          path: |
+            android/build/VELTRIX-1.0-beta-test.apk
+            android/build/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 30
