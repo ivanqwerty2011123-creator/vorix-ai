@@ -86,3 +86,26 @@ class ChatTests(unittest.TestCase):
             self.assertEqual(r.status_code,200)
             self.assertTrue(r.json['ai_error'])
             self.assertTrue(r.json['reply'])
+
+    def test_usage_is_private_read_only_and_resets(self):
+        at=1700000000
+        with patch.object(service.time,'time',return_value=at):
+            for _ in range(3):
+                self.assertTrue(service.budget('gemini','a'*32,86400,service.AI_DAILY_ACCOUNT_LIMIT))
+            self.assertTrue(service.budget('chat','a'*32,60,service.CHAT_MINUTE_LIMIT))
+            self.assertTrue(service.budget('gemini','b'*32,86400,service.AI_DAILY_ACCOUNT_LIMIT))
+            self.assertTrue(service.budget('gemini','global',86400,service.AI_DAILY_GLOBAL_LIMIT))
+            with patch.object(service,'account',return_value=('a'*32,'a@example.invalid')):
+                client=service.app.test_client()
+                first=client.get('/api/usage')
+                second=client.get('/api/usage?account_id='+'b'*32)
+                self.assertEqual(first.status_code,200)
+                self.assertEqual(first.json,second.json)
+                self.assertEqual(set(first.json['usage']),{'ai_daily','chat_minute'})
+                self.assertEqual(first.json['usage']['ai_daily'],dict(limit=20,used=3,remaining=17,resets_at=(at//86400+1)*86400))
+                self.assertEqual(first.json['usage']['chat_minute']['used'],1)
+                self.assertTrue(first.json['limits_shared_across_plans'])
+            self.assertEqual(service.usage_for('b'*32,at)['ai_daily']['used'],1)
+            self.assertEqual(service.usage_for('a'*32,(at//86400+1)*86400)['ai_daily']['used'],0)
+        with patch.object(service,'account',return_value=None):
+            self.assertEqual(service.app.test_client().get('/api/usage').status_code,401)

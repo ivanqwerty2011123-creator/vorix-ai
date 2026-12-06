@@ -178,6 +178,31 @@ def store(s):
     with tx() as c:
         sql(c,'INSERT INTO veltrix_workspaces(account_id,data) VALUES (?,?) ON CONFLICT(account_id) DO UPDATE SET data=excluded.data',(account_id(),json.dumps(s,ensure_ascii=False)))
 
+AI_DAILY_ACCOUNT_LIMIT=20
+AI_DAILY_GLOBAL_LIMIT=100
+CHAT_MINUTE_LIMIT=8
+
+def usage_for(aid,at=None):
+    """Read only the caller's own counters. No global or other-account usage."""
+    at=int(time.time()) if at is None else int(at)
+    schema()
+    result={}
+    with tx() as c:
+        for label,kind,period,limit in (
+            ('ai_daily','gemini',86400,AI_DAILY_ACCOUNT_LIMIT),
+            ('chat_minute','chat',60,CHAT_MINUTE_LIMIT),
+        ):
+            window=at//period
+            row=sql(c,'SELECT n FROM veltrix_limits WHERE bucket=?',(f'{period}:{window}:{kind}:{aid}',)).fetchone()
+            used=max(0,int(row[0])) if row else 0
+            result[label]=dict(limit=limit,used=used,remaining=max(0,limit-used),resets_at=(window+1)*period)
+    return result
+
+@app.get('/api/usage')
+def usage_status():
+    return jsonify(usage=usage_for(account_id()),ai_configured=bool(os.getenv('GEMINI_API_KEY')),
+                   limits_shared_across_plans=True)
+
 def budget(kind,key,period,maximum):
     # Durable fixed-window counter, shared by all sessions. No forwarded IP trust.
     schema();window=int(time.time())//period
@@ -728,11 +753,11 @@ def process_chat(message,uid,request_id=None):
         replay=chat_replay(s,request_id,message)
         if replay is not None:return replay
         enabled={f['key']:f['enabled'] for f in s['flows']}
-    if not budget('chat',uid,60,8):return err('Слишком много запросов',429)
+    if not budget('chat',uid,60,CHAT_MINUTE_LIMIT):return err('Слишком много запросов',429)
     # A slow upstream request must not block other CRM operations.
     reply=fallback(message,s);mode='База знаний';ai_error=None
     if not enabled.get('answer'):reply='Автоответ отключён.';mode='Без автоответа'
-    elif os.getenv('GEMINI_API_KEY') and not (budget('gemini',uid,86400,20) and budget('gemini','global',86400,100)):
+    elif os.getenv('GEMINI_API_KEY') and not (budget('gemini',uid,86400,AI_DAILY_ACCOUNT_LIMIT) and budget('gemini','global',86400,AI_DAILY_GLOBAL_LIMIT)):
         ai_error='Дневной лимит AI исчерпан. Используется база знаний.'
     elif os.getenv('GEMINI_API_KEY'):
         try:reply=gemini(message,s);mode='Gemini'
@@ -1255,7 +1280,7 @@ def vk_fast_answer(message, state, aid='owner', dialog='VK — тест'):
     normalized = message.strip().casefold().strip(' !?.')
     if normalized in ('здравствуйте', 'привет', 'добрый день', 'добрый вечер', 'доброе утро', 'ау'):
         return str(state.get('workspace', {}).get('greeting') or 'Здравствуйте! Чем могу помочь?')[:500], 'Быстрый ответ'
-    if os.getenv('GEMINI_API_KEY') and budget('gemini', aid, 86400, 20) and budget('gemini', 'global', 86400, 100):
+    if os.getenv('GEMINI_API_KEY') and budget('gemini', aid, 86400, AI_DAILY_ACCOUNT_LIMIT) and budget('gemini', 'global', 86400, AI_DAILY_GLOBAL_LIMIT):
         try:
             model = os.getenv('GEMINI_MODEL', 'gemini-2.5-flash').removeprefix('models/')
             if not re.fullmatch(r'[A-Za-z0-9._-]+', model):
