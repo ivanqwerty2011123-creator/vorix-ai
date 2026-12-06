@@ -16,7 +16,7 @@ function fixture(lang,scenario){
  const document={getElementById:element,documentElement:{},body:{style:{}},addEventListener:(name,fn)=>{if(!events.has(name))events.set(name,[]);events.get(name).push(fn)},querySelector:()=>null};
  const window={addEventListener:()=>{},scrollTo:()=>{},isSecureContext:false,history:{replaceState(){}}};
  const location={protocol:scenario==='offline'?'file:':'https:',href:'https://test.example.invalid/',search:'',pathname:'/'};
- const state={workspace:{name:'Smoke company',agent:'Smoke assistant',tone:'friendly',greeting:'Hello'},leads:[],knowledge:[],messages:[],flows:[{key:'answer',enabled:true},{key:'lead',enabled:false}],email:'smoke@example.invalid',active_sessions:1,email_verified:true,subscription:{plan:'free',branded_replies:true},ai_connected:false,usage:{ai_daily:{limit:20,used:3,remaining:17,resets_at:1700006400},chat_minute:{limit:8,used:2,remaining:6,resets_at:1700000040}}};
+ const state={workspace:{name:'Smoke company',agent:'Smoke assistant',tone:'friendly',greeting:'Hello'},leads:[],knowledge:[],messages:[],flows:[{key:'answer',enabled:true},{key:'lead',enabled:false}],email:'smoke@example.invalid',active_sessions:1,email_verified:true,subscription:{plan:'free',free_launch:true,branded_replies:false,payments_enabled:false,catalog:[]},ai_connected:false,usage:{ai_daily:{limit:20,used:3,remaining:17,resets_at:1700006400},chat_minute:{limit:8,used:2,remaining:6,resets_at:1700000040}}};
  const fetch=async path=>{
   requests.push(path);
   if(scenario==='failure')throw new Error('test network failure');
@@ -52,6 +52,10 @@ async function run(lang,scenario){
     assert.ok(app().includes('17 / 20'));
     assert.ok(app().includes('6 / 8'));
     assert.ok(app().includes('<progress'));
+    assert.ok(app().includes(lang==='ru'?'Бесплатный доступ':'Free access'));
+    assert.ok(!app().includes('Target AI allowance'));
+    assert.ok(!app().includes('Целевой AI-лимит'));
+    assert.ok(!app().includes('99 ₽'));
    }
   }
   assert.ok(requests.includes('/api/vk/status'));
