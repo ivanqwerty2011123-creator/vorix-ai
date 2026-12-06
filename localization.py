@@ -94,6 +94,7 @@ EN = {
     "Некорректный ID аккаунта": "Invalid account ID",
     "Аккаунт не допущен к тестированию": "Account is not eligible for testing",
     "Требуется подтверждение": "Confirmation required",
+    "Некорректный тестовый тариф": "Invalid trial plan",
     "Допустимый срок тестовой подписки — 1–30 дней": "Test subscription duration must be 1–30 days",
     "Аккаунт не найден": "Account not found",
     "Действующая подписка не является тестовой": "The active subscription is not a test subscription",
