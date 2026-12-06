@@ -567,7 +567,7 @@ def state():
         verified=uid!='owner' and email_verified(c,uid,email)
         active=sql(c,'SELECT COUNT(*) FROM veltrix_sessions WHERE account_id=? AND expires>?',(uid,int(time.time()))).fetchone()[0]
         recovery_count=sql(c,'SELECT COUNT(*) FROM veltrix_recovery_codes WHERE account_id=?',(uid,)).fetchone()[0] if uid!='owner' else 0
-    s.update(recovery_available=recovery_enabled() and uid!='owner',recovery_count=recovery_count,email=email,ai_connected=bool(os.getenv('GEMINI_API_KEY')),identity_mail=email_enabled(),email_verified=verified,owner_account=uid=='owner',active_sessions=active,subscription=subscription_for(uid),sandbox_billing=sandbox_order_access(uid));return jsonify(s)
+    s.update(recovery_available=recovery_enabled() and uid!='owner',recovery_count=recovery_count,email=email,ai_connected=bool(os.getenv('GEMINI_API_KEY')),identity_mail=email_enabled(),email_verified=verified,owner_account=uid=='owner',active_sessions=active,subscription=subscription_for(uid),usage=usage_for(uid),sandbox_billing=sandbox_order_access(uid));return jsonify(s)
 def workspace_export(snapshot):
     # Explicit field allowlists keep account/session/credential metadata out.
     fields={
