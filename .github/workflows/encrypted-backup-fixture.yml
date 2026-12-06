@@ -1,0 +1,38 @@
+name: VELTRIX encrypted backup fixture
+on:
+  push:
+    branches: ['ops/private-cloud-backups']
+permissions:
+  contents: read
+jobs:
+  encryption-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq && sudo apt-get install -y age rclone
+      - name: Verify synthetic archive encryption and local offsite simulation
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -p "$HOME/veltrix-backups/veltrix-fixture" "$RUNNER_TEMP/offsite"
+          dir="$HOME/veltrix-backups/veltrix-fixture"
+          printf 'SYNTHETIC TEST ONLY\n' > "$dir/veltrix.backup"
+          printf 'Synthetic archive metadata\n' > "$dir/archive.list"
+          (cd "$dir" && sha256sum veltrix.backup > SHA256SUMS)
+          age-keygen -o "$RUNNER_TEMP/fixture.agekey"
+          export VELTRIX_BACKUP_AGE_RECIPIENT="$(age-keygen -y "$RUNNER_TEMP/fixture.agekey")"
+          export VELTRIX_BACKUP_ENCRYPTED_HOST_ACK=1
+          export RCLONE_CONFIG="$RUNNER_TEMP/fixture-rclone.conf"
+          rclone config create veltrix-offsite alias remote "$RUNNER_TEMP/offsite" >/dev/null
+          bash -n scripts/backup_cloud.sh scripts/backup_upload.sh
+          bash scripts/backup_upload.sh "$dir"
+          archive="$RUNNER_TEMP/offsite/VELTRIX-backups/veltrix-fixture.tar.age"
+          test -f "$archive"
+          test ! -f "$RUNNER_TEMP/offsite/VELTRIX-backups/veltrix.backup"
+          mkdir "$RUNNER_TEMP/restore"
+          age -d -i "$RUNNER_TEMP/fixture.agekey" "$archive" | tar -xf - -C "$RUNNER_TEMP/restore"
+          (cd "$RUNNER_TEMP/restore" && sha256sum -c SHA256SUMS)
+          cmp "$dir/veltrix.backup" "$RUNNER_TEMP/restore/veltrix.backup"
+          echo "Synthetic encryption, upload verification and decryption passed. No production credentials or data."

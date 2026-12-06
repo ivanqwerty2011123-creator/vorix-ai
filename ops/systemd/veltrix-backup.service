@@ -1,0 +1,11 @@
+[Unit]
+Description=VELTRIX encrypted offsite database backup
+[Service]
+Type=oneshot
+UMask=0077
+EnvironmentFile=%h/.config/veltrix/backup.env
+WorkingDirectory=%h/veltrix-ops
+ExecStart=/bin/bash %h/veltrix-ops/scripts/backup_cloud.sh
+TimeoutStartSec=45min
+NoNewPrivileges=true
+PrivateTmp=true
