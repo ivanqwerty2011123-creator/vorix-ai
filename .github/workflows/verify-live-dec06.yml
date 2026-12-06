@@ -58,4 +58,21 @@ jobs:
           status,manifest=get('/manifest.webmanifest')
           assert status==200 and manifest.get('name')=='VELTRIX'
           print('PWA manifest:',status)
+          for path in ('/api/admin/readiness','/api/vk/status','/api/vk/community/drafts','/api/admin/vk/worker-health','/api/subscription','/api/billing/sandbox/orders'):
+              try:
+                  get(path)
+              except urllib.error.HTTPError as error:
+                  assert error.code==401, (path,error.code)
+                  print('Private route protected:',path,error.code)
+              else:
+                  raise AssertionError('Anonymous access: '+path)
+          for path in ('/api/workspace/export','/api/chat','/api/vk/community/drafts/send','/api/billing/sandbox/checkout','/api/admin/subscriptions/trial'):
+              status,_=post(path,{})
+              assert status==401,(path,status)
+              print('Private action protected:',path,status)
+          with urllib.request.urlopen(base+'/api/health',timeout=30) as response:
+              for header,expected in {'X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Referrer-Policy':'no-referrer','Cache-Control':'no-store'}.items():
+                  assert response.headers.get(header)==expected,header
+              assert 'max-age=' in response.headers.get('Strict-Transport-Security','')
+          print('Production security headers: verified')
           PY
