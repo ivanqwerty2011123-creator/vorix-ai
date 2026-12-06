@@ -4,7 +4,7 @@
 # PGSSLROOTCERT and PGPASSWORD (or a private .pgpass) outside the repository.
 set -euo pipefail
 umask 077
-export PATH="$(pg_config --bindir):$PATH"
+if command -v pg_config >/dev/null; then export PATH="$(pg_config --bindir):$PATH"; fi
 [[ "$(id -u)" != 0 ]] || { echo "Run as an unprivileged user"; exit 1; }
 [[ -z "${PGSERVICE:-}" && -z "${PGHOSTADDR:-}" ]] || { echo "Remove alternate connection settings"; exit 1; }
 [[ "${PGPORT:-5432}" == 5432 ]] || { echo "Use a direct or session-mode connection on port 5432"; exit 1; }
@@ -40,9 +40,15 @@ pg_restore --list "$dest/veltrix.backup" > "$dest/archive.list"
 localpg initdb -D "$temp/data" -A trust --no-locale >/dev/null
 localpg pg_ctl -D "$temp/data" -l "$temp/server.log" -o "-h '' -k $temp -p 55439" -w start >/dev/null
 localpg createdb -h "$temp" -p 55439 verify_backup
+# The production RLS policies refer to this role. Recreate it without login or grants, only inside the disposable cluster.
+localpg psql -X -v ON_ERROR_STOP=1 -h "$temp" -p 55439 -d verify_backup -c "CREATE ROLE veltrix_preflight NOLOGIN" >/dev/null
 localpg pg_restore --exit-on-error --no-owner --no-acl -h "$temp" -p 55439 -d verify_backup "$dest/veltrix.backup"
 count="$(localpg psql -X -At -v ON_ERROR_STOP=1 -h "$temp" -p 55439 -d verify_backup -c "SELECT count(*) FROM pg_tables WHERE schemaname='public' AND left(tablename,8)='veltrix_'")"
 [[ "$count" == 21 ]] || { echo "Unexpected restored table count: $count"; exit 1; }
+if [[ "${1:-}" != --fixture ]]; then
+  rls="$(localpg psql -X -At -v ON_ERROR_STOP=1 -h "$temp" -p 55439 -d verify_backup -c "SELECT count(*) FROM pg_tables WHERE schemaname='public' AND left(tablename,8)='veltrix_' AND rowsecurity")"
+  [[ "$rls" == 21 ]] || { echo "Unexpected restored RLS count: $rls"; exit 1; }
+fi
 (cd "$dest" && sha256sum veltrix.backup > SHA256SUMS && sha256sum -c SHA256SUMS)
 printf 'RESTORE VERIFIED: %s application tables\n' "$count"
 printf 'Private backup: %s\n' "$dest/veltrix.backup"
