@@ -32,4 +32,30 @@ jobs:
               assert e.code == 401
           else:
               raise AssertionError('Protected route unexpectedly accessible')
+          import urllib.parse, http.cookiejar
+          jar = http.cookiejar.CookieJar()
+          opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
+          def post(path, payload, custom=True):
+              headers={'Content-Type':'application/json','User-Agent':'Veltrix-Release-Smoke/1.0','Accept':'application/json'}
+              if custom: headers['X-Vorix-Request']='1'
+              request=urllib.request.Request(base+path,data=json.dumps(payload).encode(),headers=headers)
+              try:
+                  with opener.open(request,timeout=45) as response:
+                      return response.status,json.load(response)
+              except urllib.error.HTTPError as error:
+                  return error.code,{}
+          status,_=post('/api/yandex/start',{'beta_consent':True},False)
+          print('Missing CSRF header:',status)
+          assert status==403
+          status,result=post('/api/yandex/start',{'beta_consent':True})
+          url=urllib.parse.urlsplit(result.get('url',''))
+          query=urllib.parse.parse_qs(url.query)
+          assert status==200 and url.scheme=='https' and url.hostname=='oauth.yandex.ru'
+          assert query.get('redirect_uri')==[base+'/api/yandex/callback']
+          assert query.get('code_challenge_method')==['S256'] and query.get('state') and query.get('code_challenge')
+          assert any(cookie.secure and cookie.has_nonstandard_attr('HttpOnly') for cookie in jar)
+          print('Yandex OAuth initialization:',status,'redirect URI and PKCE verified; secure session cookie')
+          status,manifest=get('/manifest.webmanifest')
+          assert status==200 and manifest.get('name')=='VELTRIX'
+          print('PWA manifest:',status)
           PY
