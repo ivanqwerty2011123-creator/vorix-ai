@@ -29,6 +29,7 @@ jobs:
       - run: python -m unittest discover -s tests -p test_chat_retry.py -v
       - run: python -m unittest discover -s tests -p test_server_localization.py -v
       - run: python -m unittest discover -s tests -p test_browser_security.py -v
+      - run: python -m unittest discover -s tests -p test_support_pages.py -v
       - run: python -m unittest discover -s tests -p test_maintenance.py -v
       - run: python -m unittest discover -s tests -p test_recovery.py -v
       - run: python -m unittest discover -s tests -p test_startup_migration.py -v
