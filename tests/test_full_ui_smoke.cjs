@@ -20,7 +20,7 @@ function fixture(lang,scenario){
  const fetch=async path=>{
   requests.push(path);
   if(scenario==='failure')throw new Error('test network failure');
-  const data=path==='/api/me'?{authenticated:scenario==='online'}:path==='/api/state'?state:path==='/api/vk/status'?{identity_linked:true,vk_user_id:123,communities:[]}:null;
+  const data=path==='/api/me'?{authenticated:scenario==='online'}:path==='/api/state'?state:path==='/api/vk/status'?{identity_linked:true,vk_user_id:123,communities:[],setup:{enrollment_allowed:false,storage_ready:false,queue_enabled:false,drafts_enabled:false,worker_recent:false}}:null;
   assert.ok(data,'unexpected network request '+path);
   return {ok:true,json:async()=>structuredClone(data)};
  };
@@ -47,6 +47,11 @@ async function run(lang,scenario){
    await new Promise(resolve=>setImmediate(resolve));
    assert.ok(app().includes('app-shell'),page+' failed');
    assert.ok(app().includes('page-content'));
+   if(page==='vk'){
+    assert.ok(app().includes(lang==='ru'?'Готовность интеграции':'Integration readiness'));
+    assert.ok(app().includes(lang==='ru'?'Не готово':'Not ready'));
+    assert.ok(app().includes('type="submit" disabled'));
+   }
    if(page==='settings'){
     assert.ok(app().includes(lang==='ru'?'Использование ресурсов':'Resource usage'));
     assert.ok(app().includes('17 / 20'));

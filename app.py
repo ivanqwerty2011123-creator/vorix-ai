@@ -914,7 +914,15 @@ def vk_status():
         counts = dict(sql(c, 'SELECT group_id, COUNT(*) FROM veltrix_vk_inbox WHERE account_id=? GROUP BY group_id', (aid,)).fetchall())
         ready_counts = dict(sql(c, "SELECT i.group_id,COUNT(*) FROM veltrix_vk_inbox i JOIN veltrix_vk_drafts d ON i.event_key=d.event_key WHERE i.account_id=? AND d.status='ready' GROUP BY i.group_id",(aid,)).fetchall())
         failed_counts = dict(sql(c, "SELECT i.group_id,COUNT(*) FROM veltrix_vk_inbox i JOIN veltrix_vk_drafts d ON i.event_key=d.event_key WHERE i.account_id=? AND d.status='failed' GROUP BY i.group_id",(aid,)).fetchall())
-    return jsonify(communities=[dict(group_id=x[0], confirmed=bool(x[1]), autoreply=False, queued=counts.get(x[0], 0), drafts_ready=ready_counts.get(x[0],0), drafts_failed=failed_counts.get(x[0],0)) for x in communities], connected=False,configured=vk_enabled(),oauth_enabled=vk_enabled(),
+    queue_ready=bool(DATABASE_URL and vk_multi_queue_enabled())
+    drafts_ready=queue_ready and os.getenv('VK_MULTI_DRAFTS_ENABLED')=='1'
+    worker_recent=bool(drafts_ready and vk_worker_health()['worker_recent'])
+    allowed=aid=='owner' or any(pair.startswith(aid+':') for pair in vk_beta_pairs())
+    setup=dict(enrollment_allowed=allowed,storage_ready=bool(DATABASE_URL and vk_private_vault_ready()),
+               queue_enabled=queue_ready,drafts_enabled=drafts_ready,worker_recent=worker_recent)
+    return jsonify(setup=setup,communities=[dict(group_id=x[0], confirmed=bool(x[1]), autoreply=False, queued=counts.get(x[0], 0), drafts_ready=ready_counts.get(x[0],0), drafts_failed=failed_counts.get(x[0],0),
+        receiving=bool(x[1] and queue_ready),processing=bool(x[1] and worker_recent),
+        delivery_available=bool(x[1] and vk_delivery_enabled(aid,x[0]))) for x in communities], connected=False,configured=vk_enabled(),oauth_enabled=vk_enabled(),
         identity_linked=bool(identity),vk_user_id=identity[0] if identity else None,
         group_id=identity[1] if identity else (pending[2] if pending else None),messages=[],contacts=[],
         pending_status=status,pending_vk_user_id=candidate,oauth_feedback=notice(feedback))
