@@ -1533,6 +1533,11 @@ def subscription_trial():
         return err('Аккаунт не допущен к тестированию',403)
     if action not in ('grant','revoke') or b.get('confirm') is not True:
         return err('Требуется подтверждение')
+    if set(b)-{'account_id','action','days','confirm','plan'}:
+        return err('Недопустимые параметры')
+    plan=b.get('plan','pro' if action=='grant' else 'free')
+    if not isinstance(plan,str) or (action=='grant' and plan not in ('start','pro','business')) or (action=='revoke' and plan!='free'):
+        return err('Некорректный тестовый тариф')
     days=b.get('days',0)
     if action=='grant' and (type(days) is not int or not 1<=days<=30):
         return err('Допустимый срок тестовой подписки — 1–30 дней')
@@ -1553,7 +1558,7 @@ def subscription_trial():
             last=sql(c,"SELECT id FROM veltrix_subscription_audit WHERE account_id=? AND action='grant' AND new_expiry=? AND created_at=? LIMIT 1",(aid,old[1],sql(c,'SELECT updated_at FROM veltrix_subscriptions WHERE account_id=?',(aid,)).fetchone()[0])).fetchone()
             if not last:
                 return err('Действующая подписка не является тестовой',409)
-        sql(c,'INSERT INTO veltrix_subscriptions(account_id,plan,expires_at,updated_at) VALUES (?,?,?,?) ON CONFLICT(account_id) DO UPDATE SET plan=excluded.plan,expires_at=excluded.expires_at,updated_at=excluded.updated_at',(aid,'pro' if action=='grant' else 'free',expiry,at))
+        sql(c,'INSERT INTO veltrix_subscriptions(account_id,plan,expires_at,updated_at) VALUES (?,?,?,?) ON CONFLICT(account_id) DO UPDATE SET plan=excluded.plan,expires_at=excluded.expires_at,updated_at=excluded.updated_at',(aid,plan,expiry,at))
         sql(c,'INSERT INTO veltrix_subscription_audit(id,account_id,action,previous_plan,previous_expiry,new_expiry,created_at) VALUES (?,?,?,?,?,?,?)',(uuid.uuid4().hex,aid,action,old[0] if old else 'free',old[1] if old else 0,expiry,at))
     return jsonify(ok=True,trial=True,subscription=subscription_for(aid),payment_charged=False)
 

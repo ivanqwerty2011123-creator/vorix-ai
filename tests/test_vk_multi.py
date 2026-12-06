@@ -356,9 +356,9 @@ class TrialAdminTests(InboxTests):
         p.start()
         self.addCleanup(p.stop)
 
-    def trial(self,actor='owner',target=None,action='grant',days=7,confirm=True):
+    def trial(self,actor='owner',target=None,action='grant',days=7,confirm=True,plan=None):
         with patch.object(service,'auth',return_value=True),patch.object(service,'account_id',return_value=actor),patch.object(service,'budget',return_value=True):
-            return service.app.test_client().post('/api/admin/subscriptions/trial',json={'account_id':target or self.aid,'action':action,'days':days,'confirm':confirm},headers={'X-Vorix-Request':'1'})
+            return service.app.test_client().post('/api/admin/subscriptions/trial',json=dict({'account_id':target or self.aid,'action':action,'days':days,'confirm':confirm},**({'plan':plan} if plan is not None else {})),headers={'X-Vorix-Request':'1'})
 
     def test_trial_permissions_and_validation(self):
         self.assertEqual(self.trial(actor=self.other).status_code,403)
@@ -385,6 +385,30 @@ class TrialAdminTests(InboxTests):
             service.sql(c,'INSERT INTO veltrix_subscriptions(account_id,plan,expires_at,updated_at) VALUES (?,?,?,?)',(self.aid,'pro',at+3600,at))
         self.assertEqual(self.trial(action='revoke').status_code,409)
         self.assertEqual(service.subscription_for(self.aid)['plan'],'pro')
+
+    def test_trial_switch_all_tiers_and_revoke(self):
+        for plan in ('start','pro','business'):
+            result=self.trial(plan=plan)
+            self.assertEqual(result.status_code,200)
+            self.assertEqual(result.json['subscription']['plan'],plan)
+            self.assertFalse(result.json['payment_charged'])
+            self.assertFalse(result.json['subscription']['payments_enabled'])
+            self.assertEqual(result.json['subscription']['branded_replies'],plan=='start')
+            self.assertEqual(service.subscription_for(self.other)['plan'],'free')
+        self.assertEqual(self.trial(action='revoke',plan='free').json['subscription']['plan'],'free')
+        with service.tx() as c:
+            self.assertEqual(service.sql(c,'SELECT COUNT(*) FROM veltrix_subscription_audit WHERE account_id=?',(self.aid,)).fetchone()[0],4)
+
+    def test_trial_reject_invalid_tier_and_protect_existing_subscription(self):
+        for plan in ('free','enterprise',{'id':'pro'}):
+            self.assertEqual(self.trial(plan=plan).status_code,400)
+        self.assertEqual(self.trial(action='revoke',plan='pro').status_code,400)
+        at=int(__import__('time').time())
+        with service.tx() as c:
+            service.sql(c,'INSERT INTO veltrix_subscriptions(account_id,plan,expires_at,updated_at) VALUES (?,?,?,?)',(self.aid,'business',at+3600,at))
+        self.assertEqual(self.trial(plan='start').status_code,409)
+        self.assertEqual(self.trial(action='revoke').status_code,409)
+        self.assertEqual(service.subscription_for(self.aid)['plan'],'business')
 
 class SandboxOrderTests(InboxTests):
     def setUp(self):
