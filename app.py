@@ -33,7 +33,12 @@ def owner(): return os.getenv('OWNER_EMAIL','').strip().lower()
 def ready(): return bool(owner() and len(os.getenv('OWNER_PASSWORD',''))>=12 and len(os.getenv('SESSION_SECRET',''))>=32)
 def email_enabled():
     return bool(ready() and (DATABASE_URL or LOCAL_TEST) and os.getenv('RESEND_API_KEY','').strip() and os.getenv('IDENTITY_FROM','').strip())
-def registration_open(): return bool(email_enabled() and os.getenv('PUBLIC_REGISTRATION')=='1')
+def registration_open():
+    if not email_enabled() or os.getenv('PUBLIC_REGISTRATION')!='1':
+        return False
+    if os.getenv('RENDER')=='true':
+        return mail_sender_mode()=='custom_domain' and os.getenv('VELTRIX_MAIL_DELIVERY_VERIFIED')=='1'
+    return True
 
 def mail_sender_mode():
     raw=os.getenv('IDENTITY_FROM','').strip()
@@ -52,6 +57,7 @@ def admin_readiness():
     return jsonify(database_ok=database_ok,postgres_configured=bool(DATABASE_URL),
         identity_configured=email_enabled(),registration_open=registration_open(),
         mail_sender_mode=mail_sender_mode(),mail_domain_verified=None,
+        mail_delivery_confirmed=bool(os.getenv('VELTRIX_MAIL_DELIVERY_VERIFIED')=='1' and mail_sender_mode()=='custom_domain'),
         yandex_login_configured=yandex_enabled(),yandex_registration_open=yandex_registration_open(),
         gemini_key_configured=bool(os.getenv('GEMINI_API_KEY')),
         vk_identity_configured=vk_enabled(),vk_community_messaging=False,
