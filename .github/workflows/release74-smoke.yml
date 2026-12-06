@@ -1,0 +1,47 @@
+name: Veltrix release 74 public smoke
+on:
+  push:
+    branches: ['ops/release74-live-smoke']
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify live public support and registration
+        run: |
+          python3 - <<'PY'
+          import json, urllib.request, urllib.error
+          base = 'https://vorix-ai.onrender.com'
+          def get(path):
+              req=urllib.request.Request(base+path,headers={'User-Agent':'Veltrix-Public-Release-Smoke/1.0'})
+              with urllib.request.urlopen(req,timeout=75) as r:
+                  return r.status,r.headers,r.read().decode('utf-8')
+          status,headers,body=get('/api/health')
+          assert status==200 and json.loads(body).get('ok') is True
+          print('Public health: PASS')
+          status,headers,body=get('/api/me')
+          data=json.loads(body)
+          assert status==200 and data.get('authenticated') is False
+          assert data.get('vk_login') is True and data.get('vk_registration_open') is True
+          assert data.get('identity_mail') is False and data.get('registration_open') is False
+          print('VK public enrollment flags and disabled mail: PASS')
+          for path,marker in (('/support','VELTRIX / SUPPORT'),('/legal/preview','Preview service and data notice')):
+              status,headers,body=get(path)
+              assert status==200 and marker in body
+              assert 'no-store' in headers.get('Cache-Control','')
+              assert "frame-ancestors 'none'" in headers.get('Content-Security-Policy','')
+              print(path,'PASS')
+          status,headers,body=get('/')
+          assert status==200 and 'href="/support"' in body and 'href="/legal/preview"' in body
+          print('Navigation links: PASS')
+          for path in ('/api/state','/api/admin/readiness','/api/vk/status','/api/subscription'):
+              try:
+                  get(path)
+              except urllib.error.HTTPError as e:
+                  assert e.code==401,(path,e.code)
+                  print(path,'protected')
+              else:
+                  raise AssertionError('Private route accessible')
+          PY
