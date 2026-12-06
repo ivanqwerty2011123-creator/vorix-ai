@@ -680,6 +680,7 @@ function usageSettings(){
 }
 function subscriptionSettings(){
  const sub=mode==='online'?data.subscription:null;
+ if(sub?.free_launch===true)return `<div class="card settings-card"><div class="section-title">VELTRIX GLOBAL / FREE ACCESS</div><div style="font-size:28px;font-weight:650;letter-spacing:-.04em;margin:12px 0">${tr('Бесплатный доступ','Free access')}</div><p class="footnote">${tr('Все доступные функции первой глобальной версии бесплатны. Подписка и привязка карты не нужны. Лимиты ресурсов действуют для стабильной работы сервиса.','All available features of the first global release are free. No subscription or card required. Resource limits apply to keep the service stable.')}</p></div>`;
  const catalog=Array.isArray(sub?.catalog)?sub.catalog:[];
  const current=catalog.find(p=>p.id===sub?.plan);
  const plan=mode==='demo'?tr('Демонстрация','Demo'):sub?(current?.name||String(sub.plan||'free').toUpperCase()):tr('Недоступен','Unavailable');

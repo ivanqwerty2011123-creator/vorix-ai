@@ -1500,7 +1500,15 @@ def plan_catalog():
         dict(id='business',name='BUSINESS',price_rub=499,description_ru='Для бизнеса с повышенным объёмом обращений',description_en='For businesses with higher message volume',target_ai_daily=80,branded_replies=False),
     ]
 
+def free_launch_enabled():
+    # Reversible release mode; never deletes stored subscriptions or prices.
+    return os.getenv('VELTRIX_FREE_LAUNCH')=='1'
+
 def subscription_for(aid,at=None):
+    if free_launch_enabled():
+        return dict(plan='free',expires_at=None,branded_replies=False,payments_enabled=False,
+                    price_rub=0,catalog=[],catalog_status='free_launch',free_launch=True,
+                    active_ai_daily_limit=AI_DAILY_ACCOUNT_LIMIT,shared_ai_daily_limit=AI_DAILY_GLOBAL_LIMIT)
     at=int(time.time()) if at is None else at
     schema()
     with tx() as c:
@@ -1523,7 +1531,7 @@ def subscription_trial():
     # Closed, owner-only trials. Not a payment or billing endpoint.
     if account_id()!='owner':
         return err('Forbidden',403)
-    if os.getenv('VELTRIX_TRIAL_ADMIN_ENABLED')!='1':
+    if free_launch_enabled() or os.getenv('VELTRIX_TRIAL_ADMIN_ENABLED')!='1':
         return err('Управление тестовыми подписками отключено',403)
     b=body()
     aid,action=b.get('account_id'),b.get('action')
@@ -1558,7 +1566,7 @@ def subscription_trial():
     return jsonify(ok=True,trial=True,subscription=subscription_for(aid),payment_charged=False)
 
 def sandbox_order_access(aid):
-    return aid=='owner' and os.getenv('VELTRIX_PAYMENT_SANDBOX_ENABLED')=='1'
+    return not free_launch_enabled() and aid=='owner' and os.getenv('VELTRIX_PAYMENT_SANDBOX_ENABLED')=='1'
 
 @app.post('/api/billing/sandbox/orders')
 def sandbox_order_create():
@@ -1697,6 +1705,7 @@ def subscription_prefix(aid):
     return 'VELTRIX: ' if subscription_for(aid)['branded_replies'] else ''
 
 def vk_brand_prefix():
+    if free_launch_enabled():return ''
     # Current pilot is owner-only. Entitlement is server-controlled, not client input.
     # Until a verified payment integration exists, an operator can set a UTC expiry
     # in Render (ISO 8601, e.g. 2027-01-01T00:00:00Z). Missing/expired = free.
