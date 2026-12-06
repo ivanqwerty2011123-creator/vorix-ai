@@ -86,4 +86,47 @@ jobs:
           call(a,'DELETE','/api/leads/'+lead['id'])
           assert call(a,'GET','/api/state')['leads']==[]
           print('PASS logout, password login, persistence and lead deletion')
+          import os, uuid
+          from unittest.mock import Mock
+          os.environ.update(VELTRIX_PAYMENT_SANDBOX_ENABLED='1',VELTRIX_YOOKASSA_TEST_ENABLED='1',YOOKASSA_TEST_SHOP_ID='12345',YOOKASSA_TEST_SECRET='test_local_only_123')
+          owner=s.app.test_client()
+          call(owner,'POST','/api/login',{'email':'owner@example.invalid','password':'local-owner-test-only'})
+          order=str(uuid.uuid4()); pid=str(uuid.uuid4())
+          call(a,'POST','/api/billing/sandbox/orders',{'confirm_test':True,'order_id':order},403)
+          payload={'confirm_test':True,'order_id':order}
+          initial=call(owner,'POST','/api/billing/sandbox/orders',payload)
+          again=call(owner,'POST','/api/billing/sandbox/orders',payload)
+          assert initial['order_id']==again['order_id'] and initial['amount']=='100.00'
+          payment={'id':pid,'test':True,'status':'succeeded','paid':True,'amount':{'value':'100.00','currency':'RUB'},'metadata':{'order_id':order}}
+          def response(data):
+              r=Mock(status_code=200);r.json.return_value=data;return r
+          def fake_provider(method,url,**kwargs):
+              if url.endswith('/me'): return response({'test':True,'account_id':'12345'})
+              if method=='POST' and url.endswith('/payments'):
+                  assert kwargs['headers']['Idempotence-Key']==order
+                  return response(payment)
+              if method=='GET' and url.endswith('/payments/'+pid):return response(payment)
+              raise AssertionError('Unexpected mocked provider call')
+          with patch('billing_yookassa.requests.request',side_effect=fake_provider) as upstream:
+              checkout=call(owner,'POST','/api/billing/sandbox/checkout',payload)
+              assert checkout['test'] and not checkout['subscription_activated']
+              call(owner,'POST','/api/billing/sandbox/checkout',payload,409)
+              assert upstream.call_count==2
+              payment['amount']['value']='999.00'
+              call(owner,'POST','/api/billing/sandbox/verify',{'order_id':order},502)
+              payment['amount']['value']='100.00'
+              for _ in range(2):
+                  verified=call(owner,'POST','/api/billing/sandbox/verify',{'order_id':order})
+                  assert verified['verified'] and not verified['subscription_activated'] and not verified['payment_charged']
+          listing=call(owner,'GET','/api/billing/sandbox/orders')
+          assert len(listing['orders'])==1 and listing['orders'][0]['status']=='verified_test'
+          assert call(owner,'GET','/api/subscription')['plan']=='free'
+          print('PASS sandbox order lifecycle, duplicate checkout rejection, amount verification and no entitlement activation')
+          second={'confirm_test':True,'order_id':str(uuid.uuid4())}
+          call(owner,'POST','/api/billing/sandbox/orders',second)
+          with patch('billing_yookassa.requests.request',side_effect=requests.Timeout) as upstream:
+              call(owner,'POST','/api/billing/sandbox/checkout',second,502)
+              call(owner,'POST','/api/billing/sandbox/checkout',second,409)
+              assert upstream.call_count==1
+          print('PASS uncertain payment blocks automatic duplicate checkout')
           PY
