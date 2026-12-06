@@ -635,6 +635,20 @@ body{background:var(--bg);color:var(--text);font-family:var(--font-ui);font-size
 @media(max-width:520px){.gx-wrap{width:calc(100% - 30px)}.gx-header-inner{min-height:66px}.gx-title{font-size:clamp(34px,10vw,46px)}.gx-visual{padding:19px}.gx-feature{grid-template-columns:30px minmax(0,1fr);gap:5px 12px;padding:19px 0}.gx-feature p{grid-column:2;font-size:14px}.gx-feature h3{font-size:17px}.gx-readiness{grid-template-columns:1fr;gap:18px}.gx-login{gap:26px}.gx-login-panel{padding:22px}.app-shell .grid.cols3,.app-shell .grid.cols4{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.app-shell .metric-value{font-size:24px}.app-shell .metric{padding:12px 4px}}
 @media(prefers-reduced-motion:reduce){.vx-skeleton span{animation:none}}
 </style>
+<style id="editorial-v1">
+.global-site{--vx-line:#c9ccc2;--vx-lime:#b0d64c;background:#eeefe8;color:#20251d;font-family:Arial,sans-serif}
+.global-site .gx-title,.global-site .gx-section h2,.global-site .gx-feature h3,.global-site .gx-login-panel h1{font-family:Georgia,'Times New Roman',serif;letter-spacing:-.035em;font-weight:400}
+.global-site .gx-title{font-size:clamp(35px,5.1vw,76px);line-height:1.04}.global-site .gx-title em{color:#42562a}
+.global-site .gx-header,.global-site .gx-footer{background:#eeefe8;backdrop-filter:none}
+.global-site .gx-btn,.global-site .gx-language,.global-site .gx-language button,.global-site .gx-login-panel,.global-site .control,.global-site .gx-visual,.global-site .gx-preview-cell,.global-site .gx-preview-flow,.global-site .gx-readiness>div{border-radius:3px;box-shadow:none;background-image:none}
+.global-site .gx-btn-primary{background:#b0d64c;color:#20251d;border-color:#789831}.global-site .gx-btn-dark{background:#20251d;color:#eeefe8}
+.global-site .gx-btn:hover,.global-site .gx-feature:hover{transform:none;box-shadow:none}.global-site .gx-visual{background:#252b22;border:1px solid #252b22}.global-site .gx-visual:before{display:none}
+.global-site .gx-preview-cell strong{color:#c3d6a0}.global-site .gx-preview-flow span+span:before{content:none}
+.global-site .gx-features{display:block;border-top:1px solid #c9ccc2}.global-site .gx-feature{display:grid;grid-template-columns:52px minmax(140px,1fr) minmax(0,2fr);align-items:baseline;gap:18px;border:0;border-bottom:1px solid #c9ccc2;background:transparent;border-radius:0;padding:22px 0;box-shadow:none;transition:none}.global-site .gx-feature h3{font-size:24px;margin:0}.gx-index{font:13px Arial,sans-serif;color:#596354;font-variant-numeric:tabular-nums}
+.global-site .gx-readiness>div,.global-site .gx-login-panel{background:#f5f5ee}.global-site .gx-error .gx-login-panel{border-left:1px solid #c9ccc2}
+.global-site .gx-enter{animation:none}.global-site .gx-kicker{background:none;border:0;padding:0;border-radius:0}
+@media(max-width:520px){.global-site .gx-feature{grid-template-columns:32px 1fr;gap:8px}.global-site .gx-feature p{grid-column:2}.global-site .gx-feature h3{font-size:21px}}
+</style>
 </head>
 <body><div id="app"><div class="loading" role="status"><div class="vx-loading"><h1>VELTRIX</h1><div class="vx-skeleton" aria-hidden="true"><span></span><span></span><span></span></div><p>Загрузка кабинета / Loading workspace</p></div><small style="max-width:280px;padding:0 12px">Если экран не загрузился, обновите страницу.<br>If the screen does not load, refresh the page.</small><a href="/" style="color:inherit;text-decoration:underline">Повторить / Retry</a><noscript>Для работы VELTRIX включите JavaScript. Enable JavaScript to use VELTRIX.</noscript></div></div><div id="modal-root"></div><dialog id="vx-confirm-dialog" class="vx-confirm" aria-labelledby="vx-confirm-title" aria-describedby="vx-confirm-message"></dialog><div id="toast-root" class="toast-holder" aria-live="polite"></div><input id="restore-file" type="file" accept="application/json,.json" hidden>
 <script>
