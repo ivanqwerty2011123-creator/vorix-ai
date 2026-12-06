@@ -886,9 +886,6 @@ def vk_login_callback(state):
             # A matching email or CRM VK link is not proof of account ownership.
             if sql(c,'SELECT id FROM veltrix_users WHERE email=?',(email,)).fetchone():return vk_login_failure('existing_account')
             if sql(c,'SELECT 1 FROM veltrix_oauth_identities WHERE provider=? AND subject=?',('vk',subject)).fetchone():return vk_login_failure()
-            # Reserve quota in the same transaction as account creation; no nested DB connection.
-            bucket=f'86400:{int(time.time())//86400}:vk_registration:global'
-            if not sql(c,'INSERT INTO veltrix_limits(bucket,n) VALUES (?,1) ON CONFLICT(bucket) DO UPDATE SET n=veltrix_limits.n+1 WHERE veltrix_limits.n<? RETURNING n',(bucket,30)).fetchone():return vk_login_failure('signup_limit')
             uid=uuid.uuid4().hex;stored_email=email
             inserted=sql(c,'INSERT INTO veltrix_users(id,email,password_hash,created_at) VALUES (?,?,?,?) ON CONFLICT(email) DO NOTHING RETURNING id',(uid,email,generate_password_hash(secrets.token_urlsafe(48),method='scrypt'),now())).fetchone()
             if not inserted:return vk_login_failure()
