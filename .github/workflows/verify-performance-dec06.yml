@@ -1,0 +1,40 @@
+name: Veltrix bounded production latency
+on:
+  push:
+    branches: ['ops/verify-live-dec06']
+permissions:
+  contents: read
+jobs:
+  latency:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Measure public endpoints without generating customer data
+        run: |
+          python3 - <<'PY'
+          import json, time, urllib.request, concurrent.futures, statistics
+          base = 'https://vorix-ai.onrender.com'
+          def check(path):
+              start=time.monotonic()
+              req=urllib.request.Request(base+path,headers={'User-Agent':'Veltrix-Latency-Smoke/1.0','Accept':'application/json'})
+              with urllib.request.urlopen(req,timeout=75) as r:
+                  status=r.status
+                  data=json.load(r)
+              elapsed=(time.monotonic()-start)*1000
+              assert status==200,(path,status)
+              if path=='/api/health': assert data.get('ok') is True and not data.get('maintenance')
+              if path=='/api/me': assert data.get('authenticated') is False
+              return elapsed
+          warm=check('/api/health')
+          print(f'Initial health request: {warm:.0f} ms')
+          for path in ('/api/health','/api/me','/manifest.webmanifest'):
+              timings=[]
+              for _ in range(3):
+                  timings.append(check(path))
+                  time.sleep(0.5)
+              print(f'{path}: n=3 median={statistics.median(timings):.0f} ms max={max(timings):.0f} ms')
+          with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
+              times=list(pool.map(check,['/api/health','/api/me','/manifest.webmanifest']))
+          print(f'3 concurrent public GETs: all HTTP 200; max={max(times):.0f} ms')
+          print('PASS 13 requests; no account, mail, payment or AI mutations')
+          PY
