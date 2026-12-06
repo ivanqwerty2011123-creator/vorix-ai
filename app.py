@@ -233,7 +233,7 @@ def guard():
         # header is still required for clients that do not send Fetch Metadata.
         if request.headers.get('Sec-Fetch-Site') in ('cross-site','same-site'):return err('Недопустимый запрос',403)
         if request.headers.get('X-Vorix-Request')!='1':return err('Недопустимый запрос',403)
-    if request.path not in ('/api/me','/api/login','/api/register','/api/health','/api/vk/callback','/api/identity/send','/api/identity/reset','/api/logout','/api/yandex/start','/api/yandex/callback','/api/identity/recovery/reset') and not auth():return err('Войдите в кабинет',401)
+    if request.path not in ('/api/me','/api/login','/api/register','/api/health','/api/vk/callback','/api/vk/login/start','/api/identity/send','/api/identity/reset','/api/logout','/api/yandex/start','/api/yandex/callback','/api/identity/recovery/reset') and not auth():return err('Войдите в кабинет',401)
 @app.errorhandler(500)
 def internal_error(exc):return err('Временная ошибка сервера. Попробуйте позже.',503)
 @app.after_request
@@ -272,7 +272,7 @@ def health():
     if maintenance_enabled():return jsonify(ok=True,maintenance=True)
     return jsonify(ok=True)
 @app.get('/api/me')
-def me():return jsonify(authenticated=auth(),registration_open=registration_open(),identity_mail=email_enabled(),yandex_login=yandex_enabled(),recovery_available=recovery_enabled())
+def me():return jsonify(authenticated=auth(),registration_open=registration_open(),identity_mail=email_enabled(),yandex_login=yandex_enabled(),vk_login=vk_login_enabled(),vk_registration_open=vk_login_registration_open(),recovery_available=recovery_enabled())
 
 def valid_email(email):return isinstance(email,str) and len(email)<=254 and bool(re.fullmatch(r'[^\s@]+@[^\s@]+\.[^\s@]+',email))
 def valid_password(password):return isinstance(password,str) and 12<=len(password)<=128
@@ -807,6 +807,93 @@ def vk_enabled():
     client,uri=vk_config()
     return bool(ready() and (DATABASE_URL or LOCAL_TEST) and re.fullmatch(r'[0-9]{1,15}',client) and uri=='https://vorix-ai.onrender.com/api/vk/callback')
 def vk_hash(state):return hashlib.sha256(state.encode()).hexdigest()
+def vk_login_enabled():
+    return vk_enabled() and os.getenv('VK_LOGIN_ENABLED')=='1'
+
+def vk_login_registration_open():
+    return vk_login_enabled() and os.getenv('VK_LOGIN_PUBLIC_REGISTRATION')=='1'
+
+def vk_login_failure():
+    return redirect('/?vk_login_status=error',303)
+
+@app.post('/api/vk/login/start')
+def vk_login_start():
+    if not vk_login_enabled():return err('Проверьте VK_CLIENT_ID, VK_REDIRECT_URI и SESSION_SECRET в Render',503)
+    if auth():return err('Сначала выйдите из кабинета',409)
+    if body().get('beta_consent') is not True:return err('Подтвердите условия тестирования')
+    if not budget('vk_login_start','global',60,30) or not budget('vk_login_start','global',3600,150):
+        return err('Повторите позже',429)
+    state='l_'+secrets.token_urlsafe(32);verifier=secrets.token_urlsafe(64)
+    challenge=base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip('=')
+    flow=vk_hash(state);at=int(time.time())
+    with tx() as c:
+        sql(c,'DELETE FROM veltrix_vk_flows WHERE expires<?',(at,))
+        old=session.get('vk_login_state','')
+        if isinstance(old,str) and re.fullmatch(r'l_[A-Za-z0-9_-]{43}',old):
+            previous=vk_hash(old)
+            sql(c,"DELETE FROM veltrix_vk_flows WHERE flow_hash=? AND account_id=? AND status='login_waiting'",(previous,'guest:'+previous))
+        sql(c,'INSERT INTO veltrix_vk_flows(flow_hash,account_id,verifier,group_id,expires,status,vk_uid) VALUES (?,?,?,?,?,?,?)',(flow,'guest:'+flow,verifier,'',at+600,'login_waiting',''))
+    session['vk_login_state']=state
+    client,uri=vk_config()
+    params={'client_id':client,'redirect_uri':uri,'response_type':'code','code_challenge':challenge,'code_challenge_method':'s256','state':state,'scope':'vkid.personal_info email'}
+    return jsonify(authorize_url='https://id.vk.ru/authorize?'+urlencode(params))
+
+def vk_login_profile(code,device,state,verifier):
+    client,uri=vk_config()
+    token=requests.post('https://id.vk.ru/oauth2/auth',params={'grant_type':'authorization_code','client_id':client,'redirect_uri':uri,'code_verifier':verifier,'device_id':device,'state':state},data={'code':code},timeout=15,allow_redirects=False)
+    token.raise_for_status()
+    if token.status_code!=200:raise ValueError('token status')
+    result=token.json();access=result.get('access_token')
+    if result.get('error') or result.get('state')!=state or not isinstance(access,str) or not 0<len(access)<=8192:raise ValueError('token')
+    profile=requests.post('https://id.vk.ru/oauth2/user_info',params={'client_id':client},data={'access_token':access},timeout=15,allow_redirects=False)
+    profile.raise_for_status()
+    if profile.status_code!=200:raise ValueError('profile status')
+    result_profile=profile.json()
+    if result_profile.get('error'):raise ValueError('profile')
+    user=result_profile.get('user',{});uid=str(user.get('user_id',''))
+    if not re.fullmatch(r'[1-9][0-9]{0,19}',uid) or str(result.get('user_id',''))!=uid:raise ValueError('identity')
+    email=user.get('email','')
+    email=email.strip().lower() if isinstance(email,str) else ''
+    return client+':'+uid,email if valid_email(email) else ''
+
+def vk_login_callback(state):
+    if not vk_login_enabled() or auth() or not re.fullmatch(r'l_[A-Za-z0-9_-]{43}',state):return vk_login_failure()
+    expected=session.get('vk_login_state','')
+    if not isinstance(expected,str) or not hmac.compare_digest(expected.encode(),state.encode()):return vk_login_failure()
+    session.pop('vk_login_state',None)
+    flow=vk_hash(state)
+    with tx() as c:
+        row=sql(c,"DELETE FROM veltrix_vk_flows WHERE flow_hash=? AND account_id=? AND status='login_waiting' AND expires>=? RETURNING verifier",(flow,'guest:'+flow,int(time.time()))).fetchone()
+    if not row or request.args.get('error'):return vk_login_failure()
+    code=request.args.get('code','');device=request.args.get('device_id','')
+    if not code or not device or len(code)>4096 or len(device)>1024:return vk_login_failure()
+    try:subject,email=vk_login_profile(code,device,state,row[0])
+    except (requests.RequestException,ValueError,TypeError,AttributeError,KeyError):
+        app.logger.warning('VELTRIX VK ID login exchange failed')
+        return vk_login_failure()
+    with lock,tx() as c:
+        linked=sql(c,'SELECT u.id,u.email FROM veltrix_oauth_identities i JOIN veltrix_users u ON u.id=i.account_id WHERE i.provider=? AND i.subject=?'+(' FOR UPDATE' if DATABASE_URL else ''),('vk',subject)).fetchone()
+        if linked:
+            uid,stored_email=linked
+            if uid=='owner' or stored_email==owner():return vk_login_failure()
+        else:
+            allowed={item.strip().lower() for item in os.getenv('VK_LOGIN_TEST_EMAILS','').split(',') if item.strip()}
+            if not email or email==owner() or (not vk_login_registration_open() and email not in allowed):return vk_login_failure()
+            # A matching email or CRM VK link is not proof of account ownership.
+            if sql(c,'SELECT id FROM veltrix_users WHERE email=?',(email,)).fetchone():return vk_login_failure()
+            if sql(c,'SELECT 1 FROM veltrix_oauth_identities WHERE provider=? AND subject=?',('vk',subject)).fetchone():return vk_login_failure()
+            uid=uuid.uuid4().hex;stored_email=email
+            inserted=sql(c,'INSERT INTO veltrix_users(id,email,password_hash,created_at) VALUES (?,?,?,?) ON CONFLICT(email) DO NOTHING RETURNING id',(uid,email,generate_password_hash(secrets.token_urlsafe(48),method='scrypt'),now())).fetchone()
+            if not inserted:return vk_login_failure()
+            identity=sql(c,'INSERT INTO veltrix_oauth_identities(provider,subject,account_id) VALUES (?,?,?) ON CONFLICT DO NOTHING RETURNING account_id',('vk',subject,uid)).fetchone()
+            if not identity:
+                sql(c,'DELETE FROM veltrix_users WHERE id=?',(uid,))
+                return vk_login_failure()
+            sql(c,'INSERT INTO veltrix_workspaces(account_id,data) VALUES (?,?)',(uid,json.dumps(initial(),ensure_ascii=False)))
+        sid=sign_in(c,uid,stored_email)
+    set_session(sid)
+    return redirect('/',303)
+
 def vk_pending_state():
     state=session.get('vk_flow','')
     return state if isinstance(state,str) and re.fullmatch(r'[wn]_[A-Za-z0-9_-]{43}',state) else ''
@@ -867,6 +954,7 @@ def vk_write_link(c,aid,uid,group):
 @app.get('/api/vk/callback')
 def vk_callback():
     state=request.args.get('state','');native=state.startswith('n_')
+    if state.startswith('l_'):return vk_login_callback(state)
     if not vk_enabled() or not re.fullmatch(r'[wn]_[A-Za-z0-9_-]{43}',state):return vk_result_page(False)
     # Web flow must match the initiating authenticated session. Android callback arrives in external browser.
     if not native and (not auth() or not hmac.compare_digest(vk_pending_state(),state)):return vk_result_page(False)
