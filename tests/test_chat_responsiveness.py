@@ -62,3 +62,27 @@ class ChatTests(unittest.TestCase):
         with patch.object(service,'account',return_value=('a'*32,'test@example.invalid')):
             r=service.app.test_client().post('/api/chat',json={'message':[]},headers=self.headers)
         self.assertEqual(r.status_code,400)
+
+    def test_gemini_parses_only_complete_visible_text(self):
+        response={'candidates':[{'finishReason':'STOP','content':{'parts':[{'text':'private thought','thought':True},{'text':'  Hello'},{'text':'world  '}]}}]}
+        self.assertEqual(service.gemini_answer(response),'Hello\nworld')
+
+    def test_gemini_malformed_and_blocked_responses(self):
+        for response in (None,[],{}, {'candidates':[]}, {'candidates':[None]},
+                         {'candidates':[{'content':{'parts':[None]}}]},
+                         {'candidates':[{'content':{'parts':[{'text':42}]}}]},
+                         {'candidates':[{'content':{'parts':[{'text':'  '}]}}]},
+                         {'candidates':[{'finishReason':'SAFETY','content':{'parts':[{'text':'blocked'}]}}]},
+                         {'candidates':[{'finishReason':'MAX_TOKENS','content':{'parts':[{'text':'partial'}]}}]}):
+            with self.subTest(response=response), self.assertRaises(ValueError):
+                service.gemini_answer(response)
+
+    def test_malformed_provider_response_falls_back_without_http_500(self):
+        from unittest.mock import Mock
+        mock=Mock(status_code=200)
+        mock.json.return_value={'candidates':[{'content':{'parts':[None]}}]}
+        with patch.object(service,'account',return_value=('a'*32,'test@example.invalid')),patch.object(service,'budget',return_value=True),patch.dict(os.environ,{'GEMINI_API_KEY':'unit-test-only'}),patch.object(service.requests,'post',return_value=mock):
+            r=service.app.test_client().post('/api/chat',json={'message':'Hello'},headers=self.headers)
+            self.assertEqual(r.status_code,200)
+            self.assertTrue(r.json['ai_error'])
+            self.assertTrue(r.json['reply'])
